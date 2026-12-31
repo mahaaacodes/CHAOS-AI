@@ -67,7 +67,10 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   const request = (model: string, streaming: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${streaming ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }] }),
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }],
+      generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'minimal' } }
+    }),
     signal: AbortSignal.timeout(streaming ? 30_000 : 30_000)
   })
   let response: Response | null = null
