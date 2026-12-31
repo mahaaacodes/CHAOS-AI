@@ -64,12 +64,17 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   const apiKey = await readGeminiKey()
   if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
 
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
+  const request = () => fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }] }),
     signal: AbortSignal.timeout(120_000)
   })
+  let response = await request()
+  if (response.status === 503) {
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    response = await request()
+  }
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) throw new Error('Gemini rejected the saved key. Reconnect it on the Providers page.')
     if (response.status === 429) throw new Error('Gemini rate limited this request. Try again shortly.')

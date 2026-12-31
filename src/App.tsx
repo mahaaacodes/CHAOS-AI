@@ -88,7 +88,8 @@ function App() {
       })
       if (!result.text) setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: 'Gemini returned an empty response.' } : message))
     } catch (error) {
-      setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: error instanceof Error ? error.message : 'Gemini request failed.' } : message))
+      const detail = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : 'Gemini request failed.'
+      setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: detail } : message))
     } finally {
       setGenerating(false)
     }
