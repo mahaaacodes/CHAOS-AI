@@ -308,7 +308,7 @@ ipcMain.handle('providers:connect-gemini', async (event, candidate: unknown) => 
     throw new Error(`Gemini could not validate the key (HTTP ${response.status}).`)
   }
 
-  await writeFile(geminiCredentialFile(), safeStorage.encryptString(candidate.trim()), { mode: 0o600 })
+  await writeFile(credentialFile('gemini'), safeStorage.encryptString(candidate.trim()), { mode: 0o600 })
   return { connected: true }
 })
 
@@ -320,7 +320,7 @@ ipcMain.handle('providers:gemini-status', async event => {
 
 ipcMain.handle('providers:disconnect-gemini', async event => {
   assertTrustedSender(event)
-  await rm(geminiCredentialFile(), { force: true })
+  await rm(credentialFile('gemini'), { force: true })
   return { connected: false }
 })
 
