@@ -1,6 +1,7 @@
 node_modules/
 out/
 dist/
+electron-win32-x64.zip
 .env
 .env.*
 !.env.example

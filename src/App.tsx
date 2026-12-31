@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
   Compass, Cpu, FileText, KeyRound, LockKeyhole, MessageSquare,
   MoreHorizontal, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
   UserRound, WandSparkles
 } from 'lucide-react'
-import { useEffect } from 'react'
 
 const navigation = [
   { label: 'New chat', icon: SquarePen },
@@ -31,7 +30,7 @@ function ProvidersPage() {
     void window.chaos.providers.getGeminiStatus().then(result => setConnected(result.connected)).catch(() => setMessage('Could not read provider status.'))
   }, [])
 
-  const connect = async (event: React.FormEvent) => {
+  const connect = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setMessage('')
