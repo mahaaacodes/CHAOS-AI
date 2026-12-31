@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import {
   Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
-  Command, Compass, Cpu, FileText, Github, LockKeyhole, MessageSquare,
-  MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
+  Compass, Cpu, FileText, KeyRound, LockKeyhole, MessageSquare,
+  MoreHorizontal, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
   UserRound, WandSparkles
 } from 'lucide-react'
+import { useEffect } from 'react'
 
 const navigation = [
   { label: 'New chat', icon: SquarePen },
@@ -19,6 +20,56 @@ const starters = [
   { icon: FileText, title: 'Write something', prompt: 'Help me draft something' },
   { icon: WandSparkles, title: 'Make a plan', prompt: 'Help me make a plan for' }
 ]
+
+function ProvidersPage() {
+  const [connected, setConnected] = useState(false)
+  const [apiKey, setApiKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    void window.chaos.providers.getGeminiStatus().then(result => setConnected(result.connected)).catch(() => setMessage('Could not read provider status.'))
+  }, [])
+
+  const connect = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setMessage('')
+    try {
+      await window.chaos.providers.connectGemini(apiKey)
+      setConnected(true)
+      setApiKey('')
+      setMessage('Gemini connected. Your key was encrypted for this Windows account.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not connect Gemini.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disconnect = async () => {
+    setBusy(true)
+    try {
+      await window.chaos.providers.disconnectGemini()
+      setConnected(false)
+      setMessage('Gemini disconnected and its local encrypted key was removed.')
+    } catch {
+      setMessage('Could not remove the saved Gemini key.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="providers-page">
+    <div className="providers-heading"><div className="eyebrow">YOUR ACCOUNTS, YOUR KEYS</div><h1>Providers</h1><p>Connect a provider with your own API key. Requests go directly from this app to the provider.</p></div>
+    <article className="provider-panel">
+      <div className="provider-title-row"><div className="provider-logo"><Sparkles size={20} /></div><div className="provider-title"><h2>Google Gemini</h2><span>Gemini API · Google AI Studio</span></div><span className={`provider-status ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Connected' : 'Not connected'}</span></div>
+      {connected ? <div className="connected-state"><div className="connected-note"><ShieldCheck size={17} /><span>API key encrypted on this device with Windows secure storage.</span></div><button className="disconnect-button" disabled={busy} onClick={() => void disconnect()}>{busy ? 'Disconnecting…' : 'Disconnect provider'}</button></div> : <form className="provider-form" onSubmit={event => void connect(event)}><label htmlFor="gemini-key">Gemini API key</label><div className="key-input-wrap"><KeyRound size={15} /><input id="gemini-key" type="password" autoComplete="off" spellCheck={false} placeholder="Paste your API key" value={apiKey} onChange={event => setApiKey(event.target.value)} /><button type="submit" disabled={busy || !apiKey.trim()}>{busy ? 'Checking…' : 'Connect Gemini'}</button></div><p className="key-help">Create or manage a key in Google AI Studio. The key isn’t sent to CHAOS AI’s cloud.</p></form>}
+      {message && <p className="provider-message" role="status">{message}</p>}
+    </article>
+    <div className="provider-security"><LockKeyhole size={15} /><p><strong>Local protection is active.</strong> The key is encrypted by Windows for this device. Cloud sync and recovery are not enabled yet.</p></div>
+  </section>
+}
 
 function App() {
   const [activePage, setActivePage] = useState('New chat')
@@ -109,7 +160,7 @@ function App() {
               </div>
             </div>
           </section>
-        ) : (
+        ) : activePage === 'Providers' ? <ProvidersPage /> : (
           <section className="placeholder-page">
             <div className="placeholder-icon"><Bot size={23} /></div>
             <div className="eyebrow">CHAOS AI WORKSPACE</div>
