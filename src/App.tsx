@@ -610,11 +610,12 @@ function App() {
                         {chatModelChoices.length === 0
                           ? <option value="">{chatModelsLoading ? 'Loading connected models…' : 'Connect a provider'}
                             </option>
-                          : connectedModelGroups.map(group => group.models.length > 0
-                            ? <optgroup key={group.providerId} label={group.providerName}>
-                                {group.models.map(model => <option key={`${group.providerId}::${model.id}`} value={`${group.providerId}::${model.id}`}>{model.name}</option>)}
-                              </optgroup>
-                            : null)}
+                          : connectedModelGroups.map(group => {
+                              const preferred = chatModelChoices.find(choice => choice.providerId === group.providerId)
+                              return preferred ? <optgroup key={group.providerId} label={group.providerName}>
+                                <option value={preferred.key}>{preferred.modelName}</option>
+                              </optgroup> : null
+                            })}
                       </select>
                       {chatModelsLoading && <span className="model-picker-loading">Loading…</span>}
                     </label>
