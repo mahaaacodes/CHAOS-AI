@@ -68,7 +68,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }] }),
-    signal: AbortSignal.timeout(120_000)
+    signal: AbortSignal.timeout(60_000)
   })
   let response = await request()
   if (response.status === 503) {
@@ -90,8 +90,11 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   while (true) {
     const { done, value } = await reader.read()
     buffer += decoder.decode(value, { stream: !done })
+    buffer = buffer.replace(/\r\n/g, '\n')
     const events = buffer.split('\n\n')
     buffer = events.pop() ?? ''
+    if (done && buffer.trim()) events.push(buffer)
+    if (done) buffer = ''
     for (const eventText of events) {
       for (const line of eventText.split('\n')) {
         if (!line.startsWith('data:')) continue
