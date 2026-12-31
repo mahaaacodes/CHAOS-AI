@@ -337,7 +337,7 @@ function ProvidersPage() {
     </article>
 
     <div className="provider-security"><LockKeyhole size={15} /><p><strong>Local key protection.</strong> Every provider key is encrypted with Electron safeStorage for this Windows account. Keys are decrypted only in the Electron main process when communicating directly with the provider. Cloud sync and account recovery are not enabled yet.</p></div>
-    <p className="provider-roadmap-note">Provider keys and model preferences are saved. The chat composer still uses its existing Gemini flow; multi-provider chat selection is the next integration step.</p>
+    <p className="provider-roadmap-note">After connecting a provider, use the model selector in the chat composer to switch between its available models.</p>
   </section>
 }
 
@@ -356,7 +356,7 @@ function UsagePage() {
     { label: 'Total tokens', value: usage?.totalTokens.toLocaleString() ?? '—' }
   ]
   return <section className="providers-page usage-page">
-    <div className="providers-heading"><div className="eyebrow">YOUR LOCAL ACTIVITY</div><h1>Usage Tracker</h1><p>Track Gemini requests and token usage reported by the provider.</p></div>
+    <div className="providers-heading"><div className="eyebrow">YOUR LOCAL ACTIVITY</div><h1>Usage Tracker</h1><p>Track requests and token usage reported by your connected providers.</p></div>
     <div className="usage-grid">{stats.map(stat => <article className="usage-card" key={stat.label}><span>{stat.label}</span><strong>{stat.value}</strong></article>)}</div>
     <div className="usage-section-heading"><h2>By provider</h2><span>Usage is kept separate for each AI tool</span></div>
     <div className="usage-provider-list">
