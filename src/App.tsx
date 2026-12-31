@@ -588,7 +588,7 @@ function App() {
               <h1>One workspace.<br /><span>Every possibility.</span></h1>
               <p className="welcome-copy">Bring your favorite models together. Your accounts,<br className="desktop-break" /> your conversations, all in one place.</p>
 
-              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>{chatModelChoices.length ? 'Your models are ready' : 'Your workspace is ready for setup'}</strong><p>{chatModelChoices.length ? 'Choose a connected provider's saved model below. Change each provider's preferred model on the Providers page.' : 'Connect a provider to load models and start a conversation with your own API key.'}</p></div><ArrowRight size={16} className="setup-arrow" /></div>
+              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>{chatModelChoices.length ? 'Your models are ready' : 'Your workspace is ready for setup'}</strong><p>{chatModelChoices.length ? 'Choose a connected provider\'s saved model below. Change each provider\'s preferred model on the Providers page.' : 'Connect a provider to load models and start a conversation with your own API key.'}</p></div><ArrowRight size={16} className="setup-arrow" /></div>
 
               <div className="starter-grid">
                 {starters.map(({ icon: Icon, title, prompt: starterPrompt }) => (
