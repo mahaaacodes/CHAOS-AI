@@ -9,7 +9,7 @@ A Windows desktop workspace for working with AI models through provider accounts
 - **Electron desktop shell** built with React and TypeScript.
 - **Provider connections:** connect, replace, and disconnect API keys for Google Gemini, OpenAI, Anthropic (Claude), Groq, xAI (Grok), and NVIDIA NIM.
 - **Local credential protection:** each provider key is encrypted separately using Electron's `safeStorage` API.
-- **Provider-specific model discovery:** fetch models from each provider using that provider's saved API key. The Models page shows models only for connected providers.
+- **Provider-specific model discovery:** fetch models using each connected provider's saved API key, then filter out known non-chat catalogue entries (such as image, video, audio, embedding, and classification models).
 - **Per-provider model preference:** choose and save a preferred model for each connected provider.
 - **Home chat model picker:** choose any discovered model from any connected provider directly in the chat composer.
 - **Multi-provider chat:** route text prompts through the selected Gemini, OpenAI, Anthropic, Groq, xAI, or NVIDIA NIM model using that provider's saved key.
