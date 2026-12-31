@@ -64,17 +64,30 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   const apiKey = await readGeminiKey()
   if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
 
-  const request = () => fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
+  const request = (model: string, streaming: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${streaming ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }] }),
-    signal: AbortSignal.timeout(60_000)
+    signal: AbortSignal.timeout(streaming ? 30_000 : 30_000)
   })
-  let response = await request()
-  if (response.status === 503) {
-    await new Promise(resolve => setTimeout(resolve, 1500))
-    response = await request()
+  let response: Response | null = null
+  let useFallback = false
+  try {
+    response = await request('gemini-3.8-flash', true)
+    useFallback = response.status === 503
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') useFallback = true
+    else throw error
   }
+  if (useFallback) {
+    try {
+      response = await request('gemini-3.5-flash-lite', false)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('Gemini timed out on both models. Try again later.')
+      throw error
+    }
+  }
+  if (!response) throw new Error('Gemini did not return a response.')
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) throw new Error('Gemini rejected the saved key. Reconnect it on the Providers page.')
     if (response.status === 429) throw new Error('Gemini rate limited this request. Try again shortly.')
@@ -82,6 +95,13 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     throw new Error(`Gemini request failed (HTTP ${response.status}).`)
   }
   if (!response.body) throw new Error('Gemini returned no response stream.')
+
+  if (useFallback) {
+    const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+    const text = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
+    if (text) event.sender.send('chat:gemini-chunk', text)
+    return { text }
+  }
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
