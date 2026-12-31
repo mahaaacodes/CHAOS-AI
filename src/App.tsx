@@ -87,7 +87,7 @@ function ModelsPage() {
       <div>
         <div className="eyebrow">AVAILABLE THROUGH YOUR API KEYS</div>
         <h1>Models</h1>
-        <p>Only models returned by providers whose API keys you have connected are shown.</p>
+        <p>Only chat-capable models returned by providers whose API keys you have connected are shown.</p>
       </div>
       <button className="model-refresh" onClick={() => void refresh()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh models'}</button>
     </div>
