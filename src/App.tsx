@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
   Compass, Cpu, FileText, KeyRound, LockKeyhole, MessageSquare,
@@ -171,7 +173,7 @@ function App() {
                 ))}
               </div>
 
-              {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="message-role">{message.role === 'user' ? 'YOU' : 'GEMINI'}</span><p>{message.text || (generating && index === messages.length - 1 ? 'Thinking…' : '')}</p></div>)}</div>}
+              {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="message-role">{message.role === 'user' ? 'YOU' : 'GEMINI'}</span>{message.role === 'assistant' && message.text ? <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown></div> : <p>{message.text || (generating && index === messages.length - 1 ? 'Thinking…' : '')}</p>}</div>)}</div>}
 
               <div className="composer-wrap">
                 <div className="composer">

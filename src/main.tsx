@@ -4,6 +4,7 @@ import App from './App'
 import './styles.css'
 import './providers.css'
 import './chat.css'
+import './markdown.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
