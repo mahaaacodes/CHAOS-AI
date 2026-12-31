@@ -11,7 +11,7 @@ A Windows desktop workspace for working with AI models through provider accounts
 - **Local credential protection:** each provider key is encrypted separately using Electron's `safeStorage` API.
 - **Provider-specific model discovery:** fetch models using each connected provider's saved API key, then filter out known non-chat catalogue entries (such as image, video, audio, embedding, and classification models).
 - **Per-provider model preference:** choose and save a preferred model for each connected provider.
-- **Home chat model picker:** choose any discovered model from any connected provider directly in the chat composer.
+- **Home chat provider picker:** the chat composer shows only the saved preferred model for each connected provider. Change a provider's preferred model on the Providers page, then choose which connected provider to chat with from the home composer.
 - **Multi-provider chat:** route text prompts through the selected Gemini, OpenAI, Anthropic, Groq, xAI, or NVIDIA NIM model using that provider's saved key.
 - **Gemini model comparison:** send the same prompt to multiple available Gemini models and compare their responses.
 - **Conversation history:** save, list, and delete conversations locally. Conversation data is encrypted using Electron's `safeStorage` API.
