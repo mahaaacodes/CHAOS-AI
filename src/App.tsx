@@ -405,7 +405,7 @@ function App() {
   const [conversationTitle, setConversationTitle] = useState('')
   const [connectedModelGroups, setConnectedModelGroups] = useState<ConnectedModels[]>([])
   const [chatModelsLoading, setChatModelsLoading] = useState(true)
-  const [selectedChatModelKey, setSelectedChatModelKey] = useState(() => localStorage.getItem('chaos.selectedChatModel') ?? '')
+  const [selectedChatModelKey, setSelectedChatModelKey] = useState('')
   const [chatModelError, setChatModelError] = useState('')
 
   const chatModelChoices = connectedModelGroups.flatMap(group => group.models.map(model => ({
@@ -428,17 +428,18 @@ function App() {
         providerId: group.providerId,
         modelId: model.id
       })))
-      const savedChoice = choices.find(choice => choice.key === selectedChatModelKey)
-      const preferredChoice = groups.flatMap(group => group.models.map(model => ({
-        key: `${group.providerId}::${model.id}`,
-        providerId: group.providerId,
-        modelId: model.id
-      }))).find(choice => groups.find(group => group.providerId === choice.providerId)?.selectedModel === choice.modelId)
-      const nextChoice = savedChoice ?? preferredChoice ?? choices[0]
+      const activeProviderId = localStorage.getItem('chaos.activeProviderId')
+      const preferredChoice = choices.find(choice =>
+        choice.providerId === activeProviderId &&
+        groups.find(group => group.providerId === choice.providerId)?.selectedModel === choice.modelId
+      ) ?? choices.find(choice =>
+        groups.find(group => group.providerId === choice.providerId)?.selectedModel === choice.modelId
+      )
+      const nextChoice = preferredChoice ?? choices[0]
       const nextKey = nextChoice?.key ?? ''
       setSelectedChatModelKey(nextKey)
-      if (nextKey) localStorage.setItem('chaos.selectedChatModel', nextKey)
-      else localStorage.removeItem('chaos.selectedChatModel')
+      if (nextChoice) localStorage.setItem('chaos.activeProviderId', nextChoice.providerId)
+      else localStorage.removeItem('chaos.activeProviderId')
     } catch (reason) {
       setChatModelError(reason instanceof Error ? reason.message : 'Could not load connected models.')
     } finally {
@@ -452,12 +453,12 @@ function App() {
     setSelectedChatModelKey(key)
     setChatModelError('')
     if (!key) {
-      localStorage.removeItem('chaos.selectedChatModel')
+      localStorage.removeItem('chaos.activeProviderId')
       return
     }
-    localStorage.setItem('chaos.selectedChatModel', key)
     const choice = chatModelChoices.find(item => item.key === key)
     if (choice) {
+      localStorage.setItem('chaos.activeProviderId', choice.providerId)
       void window.chaos.providers.setModel(choice.providerId, choice.modelId).catch(reason => {
         setChatModelError(reason instanceof Error ? reason.message : 'Could not save this model preference.')
       })
