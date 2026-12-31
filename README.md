@@ -25,7 +25,7 @@ The following are **not implemented yet**:
 - Google sign-in or user accounts.
 - Supabase or another cloud backend, database, or cloud synchronization.
 - A zero-knowledge / end-to-end encrypted credential vault, recovery keys, or trusted-device management.
-- Cross-provider chat generation from the selected provider/model (chat and comparison currently use Gemini).
+- Cross-provider model comparison (the comparison page currently supports Gemini models only).
 - Cross-device conversation synchronization.
 - A packaged Windows installer, auto-updates, or release distribution workflow.
 
@@ -40,7 +40,7 @@ The current local encryption is **not** a zero-knowledge or end-to-end encryptio
 | UI | React, TypeScript |
 | Icons | lucide-react |
 | Markdown rendering | react-markdown, remark-gfm |
-| Provider integrations | Gemini, OpenAI, Anthropic, Groq, xAI, NVIDIA model-list APIs |
+| Provider integrations | Gemini, OpenAI, Anthropic, Groq, xAI, NVIDIA model-list and chat APIs |
 | Local secret / conversation encryption | Electron `safeStorage` |
 
 Dependency versions are managed in `package.json` and `package-lock.json`.
