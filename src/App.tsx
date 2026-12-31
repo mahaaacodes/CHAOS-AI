@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import './conversations.css'
+import './models.css'
 import {
   Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
   Compass, Cpu, FileText, Gauge, KeyRound, LockKeyhole, MessageSquare,
@@ -23,6 +24,72 @@ const starters = [
   { icon: FileText, title: 'Write something', prompt: 'Help me draft something' },
   { icon: WandSparkles, title: 'Make a plan', prompt: 'Help me make a plan for' }
 ]
+
+type GeminiModel = { id: string; name: string; description: string }
+type CompareResult = { model: string; text: string; error?: string }
+
+function useGeminiModels() {
+  const [models, setModels] = useState<GeminiModel[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const refresh = async () => {
+    setLoading(true)
+    setError('')
+    try { setModels(await window.chaos.models.listGemini()) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load Gemini models.') }
+    finally { setLoading(false) }
+  }
+  useEffect(() => { void refresh() }, [])
+  return { models, loading, error, refresh }
+}
+
+function ModelsPage() {
+  const { models, loading, error, refresh } = useGeminiModels()
+  return <section className="providers-page models-page">
+    <div className="models-page-heading"><div><div className="eyebrow">AVAILABLE THROUGH YOUR ACCOUNT</div><h1>Models</h1><p>Live model list from your connected Gemini API key.</p></div><button className="model-refresh" onClick={() => void refresh()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh models'}</button></div>
+    {error && <p className="provider-message" role="status">{error}</p>}
+    {loading && <p className="models-empty">Loading models from Google…</p>}
+    {!loading && !error && models.length === 0 && <p className="models-empty">No Gemini models with text generation are available for this key.</p>}
+    <div className="models-list">{models.map(model => <article className="model-card" key={model.id}><div className="model-card-icon"><Cpu size={17} /></div><div className="model-card-copy"><strong>{model.name}</strong><small>{model.id}</small>{model.description && <p>{model.description}</p>}</div><span className="model-capability">Generate content</span></article>)}</div>
+  </section>
+}
+
+function ComparePage() {
+  const { models, loading, error: modelError, refresh } = useGeminiModels()
+  const [firstModel, setFirstModel] = useState('')
+  const [secondModel, setSecondModel] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [results, setResults] = useState<CompareResult[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (models.length < 2) return
+    setFirstModel(current => models.some(model => model.id === current) ? current : models[0].id)
+    setSecondModel(current => models.some(model => model.id === current) && current !== models[0].id ? current : models[1].id)
+  }, [models])
+  const compare = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!prompt.trim() || !firstModel || !secondModel || firstModel === secondModel || busy) return
+    setBusy(true); setError(''); setResults([])
+    try { setResults(await window.chaos.compare.gemini(prompt.trim(), [firstModel, secondModel])) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not compare these models.') }
+    finally { setBusy(false) }
+  }
+  return <section className="providers-page compare-page">
+    <div className="providers-heading"><div className="eyebrow">SIDE-BY-SIDE ANSWERS</div><h1>Compare models</h1><p>Send the same prompt to two models available to your Gemini account.</p></div>
+    {loading ? <p className="models-empty">Loading available models…</p> : modelError ? <div><p className="provider-message">{modelError}</p><button className="model-refresh" onClick={() => void refresh()}>Try again</button></div> : models.length < 2 ? <p className="models-empty">At least two available Gemini models are needed to compare. Connect Gemini or refresh the model list.</p> : <>
+      <form className="compare-form" onSubmit={event => void compare(event)}>
+        <div className="compare-selectors"><label>Model A<select value={firstModel} onChange={event => setFirstModel(event.target.value)}>{models.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label><label>Model B<select value={secondModel} onChange={event => setSecondModel(event.target.value)}>{models.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label></div>
+        {firstModel === secondModel && <p className="compare-warning">Choose two different models.</p>}
+        <textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Enter one prompt to send to both models…" rows={4} />
+        <div className="compare-submit-row"><span>Each model request uses your Gemini API account.</span><button type="submit" disabled={busy || !prompt.trim() || firstModel === secondModel}>{busy ? 'Comparing…' : 'Compare answers'}</button></div>
+      </form>
+      {error && <p className="provider-message" role="status">{error}</p>}
+      {busy && <p className="models-empty">Waiting for both model responses…</p>}
+      {results.length > 0 && <div className="compare-results">{results.map(result => <article className="compare-result-card" key={result.model}><div className="compare-result-heading"><Cpu size={15} /><strong>{models.find(model => model.id === result.model)?.name ?? result.model}</strong></div>{result.error ? <p className="compare-result-error">{result.error}</p> : <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{result.text}</ReactMarkdown></div>}</article>)}</div>}
+    </>}
+  </section>
+}
 
 function ProvidersPage() {
   const [connected, setConnected] = useState(false)
@@ -268,7 +335,7 @@ function App() {
               </div>
             </div>
           </section>
-        ) : activePage === 'Providers' ? <ProvidersPage /> : activePage === 'Usage Tracker' ? <UsagePage /> : activePage === 'Conversations' ? <ConversationsPage onOpen={openConversation} /> : (
+        ) : activePage === 'Providers' ? <ProvidersPage /> : activePage === 'Models' ? <ModelsPage /> : activePage === 'Compare models' ? <ComparePage /> : activePage === 'Usage Tracker' ? <UsagePage /> : activePage === 'Conversations' ? <ConversationsPage onOpen={openConversation} /> : (
           <section className="placeholder-page">
             <div className="placeholder-icon"><Bot size={23} /></div>
             <div className="eyebrow">CHAOS AI WORKSPACE</div>

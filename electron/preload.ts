@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
   usage: Object.freeze({
     getSummary: () => ipcRenderer.invoke('usage:get-summary')
   }),
+  models: Object.freeze({
+    listGemini: () => ipcRenderer.invoke('models:list-gemini')
+  }),
+  compare: Object.freeze({
+    gemini: (prompt: string, models: string[]) => ipcRenderer.invoke('chat:compare-gemini', { prompt, models })
+  }),
   conversations: Object.freeze({
     list: () => ipcRenderer.invoke('conversations:list'),
     save: (conversation: { id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }) => ipcRenderer.invoke('conversations:save', conversation),

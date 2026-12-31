@@ -13,7 +13,13 @@ interface Window {
       generateGemini: (prompt: string, onChunk: (chunk: string) => void) => Promise<{ text: string }>
     }
     usage: {
-      getSummary: () => Promise<{ requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }>
+      getSummary: () => Promise<{ requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null; providers: Record<string, { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null; models: Record<string, { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }> }> }>
+    }
+    models: {
+      listGemini: () => Promise<Array<{ id: string; name: string; description: string }>>
+    }
+    compare: {
+      gemini: (prompt: string, models: string[]) => Promise<Array<{ model: string; text: string; error?: string }>>
     }
     conversations: {
       list: () => Promise<Array<{ id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }>>

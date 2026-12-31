@@ -12,6 +12,19 @@ type Conversation = { id: string; title: string; updatedAt: string; messages: Ar
 type UsageBucket = { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }
 type UsageSummary = UsageBucket & { providers: Record<string, UsageBucket & { models: Record<string, UsageBucket> }> }
 type UsageMetadata = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
+type GeminiModel = { id: string; name: string; description: string }
+
+async function fetchGeminiModels(apiKey: string): Promise<GeminiModel[]> {
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
+    headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(15_000)
+  })
+  if (!response.ok) throw new Error(`Could not load Gemini models (HTTP ${response.status}).`)
+  const payload = await response.json() as { models?: Array<{ name?: string; displayName?: string; description?: string; supportedGenerationMethods?: string[] }> }
+  return (payload.models ?? [])
+    .filter(model => model.name && model.supportedGenerationMethods?.includes('generateContent'))
+    .map(model => ({ id: model.name!.replace(/^models\//, ''), name: model.displayName || model.name!.replace(/^models\//, ''), description: model.description || '' }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
 
 const emptyUsageBucket = (): UsageBucket => ({ requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastRequestAt: null })
 
@@ -124,6 +137,43 @@ ipcMain.handle('providers:disconnect-gemini', async event => {
 ipcMain.handle('usage:get-summary', async event => {
   assertTrustedSender(event.senderFrame.url)
   return readUsage()
+})
+
+ipcMain.handle('models:list-gemini', async event => {
+  assertTrustedSender(event.senderFrame.url)
+  const apiKey = await readGeminiKey()
+  if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
+  return fetchGeminiModels(apiKey)
+})
+
+ipcMain.handle('chat:compare-gemini', async (event, value: unknown) => {
+  assertTrustedSender(event.senderFrame.url)
+  if (!value || typeof value !== 'object') throw new Error('Invalid comparison request.')
+  const input = value as { prompt?: unknown; models?: unknown }
+  if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000) throw new Error('Enter a message up to 20,000 characters.')
+  const prompt = input.prompt.trim()
+  if (!Array.isArray(input.models) || input.models.length < 2 || input.models.length > 3 || input.models.some(model => typeof model !== 'string' || !/^[a-zA-Z0-9._-]{2,100}$/.test(model))) throw new Error('Choose two or three valid Gemini models.')
+  const apiKey = await readGeminiKey()
+  if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
+  const available = new Set((await fetchGeminiModels(apiKey)).map(model => model.id))
+  const models = [...new Set(input.models as string[])]
+  if (models.length !== input.models.length || models.some(model => !available.has(model))) throw new Error('One or more selected models are no longer available. Refresh the Models page.')
+  return Promise.all(models.map(async model => {
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 512 } }),
+        signal: AbortSignal.timeout(30_000)
+      })
+      if (!response.ok) return { model, text: '', error: `Request failed (HTTP ${response.status}).` }
+      const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: UsageMetadata; modelVersion?: string }
+      const text = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
+      await recordUsage(payload.usageMetadata, 'Gemini', payload.modelVersion || model)
+      return { model, text, error: text ? undefined : 'The model returned an empty response.' }
+    } catch (error) {
+      return { model, text: '', error: error instanceof DOMException && error.name === 'TimeoutError' ? 'This model timed out.' : 'Could not complete this model request.' }
+    }
+  }))
 })
 
 ipcMain.handle('conversations:list', async event => {
