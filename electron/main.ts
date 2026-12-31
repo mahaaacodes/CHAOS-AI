@@ -73,6 +73,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) throw new Error('Gemini rejected the saved key. Reconnect it on the Providers page.')
     if (response.status === 429) throw new Error('Gemini rate limited this request. Try again shortly.')
+    if (response.status === 503) throw new Error('Gemini is temporarily unavailable. Try your message again in a moment.')
     throw new Error(`Gemini request failed (HTTP ${response.status}).`)
   }
   if (!response.body) throw new Error('Gemini returned no response stream.')
