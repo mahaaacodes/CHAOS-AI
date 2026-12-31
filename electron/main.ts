@@ -393,6 +393,114 @@ ipcMain.handle('conversations:delete', async (event, id: unknown) => {
   return { deleted: true }
 })
 
+ipcMain.handle('chat:generate', async (event, value: unknown) => {
+  assertTrustedSender(event)
+  if (!value || typeof value !== 'object') throw new Error('Invalid chat request.')
+  const input = value as { providerId?: unknown; modelId?: unknown; prompt?: unknown }
+  if (!isProviderId(input.providerId)) throw new Error('Choose a connected provider.')
+  if (typeof input.modelId !== 'string' || !/^[a-zA-Z0-9._:/-]{1,200}$/.test(input.modelId)) throw new Error('Choose a valid model.')
+  if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000) {
+    throw new Error('Enter a message up to 20,000 characters.')
+  }
+
+  const providerId = input.providerId
+  const modelId = input.modelId
+  const prompt = input.prompt.trim()
+  const apiKey = await readProviderKey(providerId)
+  if (!apiKey) throw new Error('This provider is no longer connected. Add its API key on the Providers page.')
+
+  const availableModels = await fetchProviderModels(providerId, apiKey)
+  if (!availableModels.some(model => model.id === modelId)) {
+    throw new Error('This model is no longer available for the connected API key. Refresh the Models page and choose another model.')
+  }
+
+  const timeout = AbortSignal.timeout(60_000)
+  let text = ''
+  let usage: UsageMetadata | undefined
+
+  if (providerId === 'gemini') {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1024 } }),
+      signal: timeout
+    })
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) throw new Error('Gemini rejected the saved key. Reconnect it on the Providers page.')
+      if (response.status === 429) throw new Error('Gemini rate limited this request. Try again shortly.')
+      throw new Error(`Gemini request failed (HTTP ${response.status}).`)
+    }
+    const payload = await response.json() as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+      usageMetadata?: UsageMetadata
+    }
+    text = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
+    usage = payload.usageMetadata
+  } else if (providerId === 'anthropic') {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: modelId, max_tokens: 1024, messages: [{ role: 'user', content: prompt }] }),
+      signal: timeout
+    })
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) throw new Error('Anthropic rejected the saved key. Check the key and its API access.')
+      if (response.status === 429) throw new Error('Anthropic rate limited this request. Try again shortly.')
+      throw new Error(`Anthropic request failed (HTTP ${response.status}).`)
+    }
+    const payload = await response.json() as {
+      content?: Array<{ type?: string; text?: string }>
+      usage?: { input_tokens?: number; output_tokens?: number }
+    }
+    text = payload.content?.filter(part => part.type === 'text').map(part => part.text ?? '').join('') ?? ''
+    if (payload.usage) {
+      const inputTokens = payload.usage.input_tokens ?? 0
+      const outputTokens = payload.usage.output_tokens ?? 0
+      usage = { promptTokenCount: inputTokens, candidatesTokenCount: outputTokens, totalTokenCount: inputTokens + outputTokens }
+    }
+  } else {
+    const endpoints: Record<Exclude<ProviderId, 'gemini' | 'anthropic'>, string> = {
+      openai: 'https://api.openai.com/v1/chat/completions',
+      groq: 'https://api.groq.com/openai/v1/chat/completions',
+      xai: 'https://api.x.ai/v1/chat/completions',
+      nvidia: 'https://integrate.api.nvidia.com/v1/chat/completions'
+    }
+    const response = await fetch(endpoints[providerId], {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: modelId, messages: [{ role: 'user', content: prompt }] }),
+      signal: timeout
+    })
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) throw new Error(`${providerCatalog.find(provider => provider.id === providerId)?.name ?? 'Provider'} rejected the saved key. Reconnect it on the Providers page.`)
+      if (response.status === 429) throw new Error('The provider rate limited this request. Try again shortly.')
+      throw new Error(`Model request failed (HTTP ${response.status}). Check that the selected model supports chat completions.`)
+    }
+    const payload = await response.json() as {
+      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>
+      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
+    }
+    const content = payload.choices?.[0]?.message?.content
+    text = typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.filter(part => part.type === 'text').map(part => part.text ?? '').join('')
+        : ''
+    if (payload.usage) {
+      usage = {
+        promptTokenCount: payload.usage.prompt_tokens ?? 0,
+        candidatesTokenCount: payload.usage.completion_tokens ?? 0,
+        totalTokenCount: payload.usage.total_tokens ?? 0
+      }
+    }
+  }
+
+  if (!text.trim()) throw new Error('The selected model returned an empty response.')
+  await recordUsage(usage, providerCatalog.find(provider => provider.id === providerId)?.name ?? providerId, modelId)
+  event.sender.send('chat:provider-chunk', text)
+  return { text, providerId, modelId }
+})
+
 ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   assertTrustedSender(event)
   if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 20_000) {
