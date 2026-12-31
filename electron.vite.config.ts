@@ -12,6 +12,7 @@ export default defineConfig({
     build: { rollupOptions: { input: { index: resolve(__dirname, 'electron/preload.ts') } } }
   },
   renderer: {
+    root: resolve(__dirname),
     resolve: { alias: { '@': resolve(__dirname, 'src') } },
     plugins: [react()],
     build: { rollupOptions: { input: { index: resolve(__dirname, 'index.html') } } }
