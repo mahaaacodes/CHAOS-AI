@@ -5,6 +5,11 @@ interface Window {
     appName: string
     platform: string
     providers: {
+      list: () => Promise<Array<{ id: string; name: string; connected: boolean; selectedModel: string | null }>>
+      connect: (providerId: string, apiKey: string) => Promise<{ connected: true; models: Array<{ id: string; name: string; description: string }>; selectedModel: string | null }>
+      listModels: (providerId: string) => Promise<Array<{ id: string; name: string; description: string }>>
+      setModel: (providerId: string, modelId: string) => Promise<{ saved: true; selectedModel: string }>
+      disconnect: (providerId: string) => Promise<{ connected: false }>
       connectGemini: (apiKey: string) => Promise<{ connected: true }>
       getGeminiStatus: () => Promise<{ connected: boolean }>
       disconnectGemini: () => Promise<{ connected: false }>
@@ -17,6 +22,13 @@ interface Window {
     }
     models: {
       listGemini: () => Promise<Array<{ id: string; name: string; description: string }>>
+      listConnected: () => Promise<Array<{
+        providerId: string
+        providerName: string
+        selectedModel: string | null
+        models: Array<{ id: string; name: string; description: string }>
+        error?: string
+      }>>
     }
     compare: {
       gemini: (prompt: string, models: string[]) => Promise<Array<{ model: string; text: string; error?: string }>>
