@@ -31,6 +31,20 @@ function isProviderId(value: unknown): value is ProviderId {
   return typeof value === 'string' && providerCatalog.some(provider => provider.id === value)
 }
 
+// The composer currently sends text-only prompts. Exclude catalogue entries
+// intended for image, video, audio, embedding, classification, or detection tasks.
+function isChatModelCandidate(modelId: string, displayName = ''): boolean {
+  const identity = `${modelId} ${displayName}`.toLowerCase()
+  const nonChatPatterns = [
+    /embedding|embed(?:-|_|$)/,
+    /whisper|transcri(?:be|ption)|\\basr\\b|text-to-speech|\\btts\\b|speech|audio|music|lyria|\\blyra\\b/,
+    /nano[-_ ]?banana|imagen|veo|image[-_ ]?(?:generation|gen|editing)|video[-_ ]?(?:generation|gen|detector)|synthetic-video/,
+    /moderation|rerank|classifier|classification|detector|detection|gliner|\\bpii\\b|ocr|segmentation|depth-estimation/,
+    /starcoder|cosmos-reason/
+  ]
+  return !nonChatPatterns.some(pattern => pattern.test(identity))
+}
+
 async function fetchGeminiModels(apiKey: string): Promise<ProviderModel[]> {
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
     headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(15_000)
@@ -39,6 +53,7 @@ async function fetchGeminiModels(apiKey: string): Promise<ProviderModel[]> {
   const payload = await response.json() as { models?: Array<{ name?: string; displayName?: string; description?: string; supportedGenerationMethods?: string[] }> }
   return (payload.models ?? [])
     .filter(model => model.name && model.supportedGenerationMethods?.includes('generateContent'))
+    .filter(model => isChatModelCandidate(model.name!, model.displayName || ''))
     .map(model => ({ id: model.name!.replace(/^models\//, ''), name: model.displayName || model.name!.replace(/^models\//, ''), description: model.description || '' }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -69,7 +84,7 @@ async function fetchProviderModels(providerId: ProviderId, apiKey: string): Prom
   }
   const models = (payload.data ?? [])
     .filter(model => typeof model.id === 'string' && model.id.length > 0)
-    .filter(model => !/(embedding|whisper|text-to-speech|tts-|dall-e|moderation|transcri|rerank)/i.test(model.id!))
+    .filter(model => isChatModelCandidate(model.id!, model.display_name || model.name || ''))
     .map(model => ({
       id: model.id!,
       name: model.display_name || model.name || model.id!,
