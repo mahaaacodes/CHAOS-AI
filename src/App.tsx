@@ -408,13 +408,18 @@ function App() {
   const [selectedChatModelKey, setSelectedChatModelKey] = useState('')
   const [chatModelError, setChatModelError] = useState('')
 
-  const chatModelChoices = connectedModelGroups.flatMap(group => group.models.map(model => ({
-    key: `${group.providerId}::${model.id}`,
-    providerId: group.providerId,
-    providerName: group.providerName,
-    modelId: model.id,
-    modelName: model.name
-  })))
+  // The home composer lists one saved/preferred model per connected provider.
+  // Users can change each provider's preferred model on the Providers page.
+  const chatModelChoices = connectedModelGroups.flatMap(group => {
+    const preferred = group.models.find(model => model.id === group.selectedModel)
+    return preferred ? [{
+      key: `${group.providerId}::${preferred.id}`,
+      providerId: group.providerId,
+      providerName: group.providerName,
+      modelId: preferred.id,
+      modelName: preferred.name
+    }] : []
+  })
   const selectedChatModel = chatModelChoices.find(choice => choice.key === selectedChatModelKey)
 
   const refreshConnectedModels = async () => {
@@ -423,11 +428,13 @@ function App() {
     try {
       const groups = await window.chaos.models.listConnected()
       setConnectedModelGroups(groups)
-      const choices = groups.flatMap(group => group.models.map(model => ({
-        key: `${group.providerId}::${model.id}`,
-        providerId: group.providerId,
-        modelId: model.id
-      })))
+      const choices = groups.flatMap(group => group.selectedModel && group.models.some(model => model.id === group.selectedModel)
+        ? [{
+            key: `${group.providerId}::${group.selectedModel}`,
+            providerId: group.providerId,
+            modelId: group.selectedModel
+          }]
+        : [])
       const activeProviderId = localStorage.getItem('chaos.activeProviderId')
       const preferredChoice = choices.find(choice =>
         choice.providerId === activeProviderId &&
@@ -581,7 +588,7 @@ function App() {
               <h1>One workspace.<br /><span>Every possibility.</span></h1>
               <p className="welcome-copy">Bring your favorite models together. Your accounts,<br className="desktop-break" /> your conversations, all in one place.</p>
 
-              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>{chatModelChoices.length ? 'Your models are ready' : 'Your workspace is ready for setup'}</strong><p>{chatModelChoices.length ? 'Choose a model below and start a conversation using its connected API key.' : 'Connect a provider to load models and start a conversation with your own API key.'}</p></div><ArrowRight size={16} className="setup-arrow" /></div>
+              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>{chatModelChoices.length ? 'Your models are ready' : 'Your workspace is ready for setup'}</strong><p>{chatModelChoices.length ? 'Choose a connected provider's saved model below. Change each provider's preferred model on the Providers page.' : 'Connect a provider to load models and start a conversation with your own API key.'}</p></div><ArrowRight size={16} className="setup-arrow" /></div>
 
               <div className="starter-grid">
                 {starters.map(({ icon: Icon, title, prompt: starterPrompt }) => (
@@ -595,7 +602,7 @@ function App() {
 
               <div className="composer-wrap">
                 <div className="composer">
-                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage() } }} placeholder={selectedChatModel ? `Message ${selectedChatModel.modelName}...` : 'Connect a provider to start chatting...'} rows={2} aria-label="Message" />
+                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage() } }} placeholder={selectedChatModel ? `Message ${selectedChatModel.modelName}...` : 'Connect a provider and choose a preferred model...'} rows={2} aria-label="Message" />
                   <div className="composer-footer">
                     <label className="model-picker" aria-label="Choose provider and model">
                       <span className="model-dot gemini-dot" />
