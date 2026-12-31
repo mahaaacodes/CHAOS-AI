@@ -15,6 +15,7 @@ interface Window {
       disconnectGemini: () => Promise<{ connected: false }>
     }
     chat: {
+      generate: (providerId: string, modelId: string, prompt: string, onChunk: (chunk: string) => void) => Promise<{ text: string; providerId: string; modelId: string }>
       generateGemini: (prompt: string, onChunk: (chunk: string) => void) => Promise<{ text: string }>
     }
     usage: {
