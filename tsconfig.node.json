@@ -9,7 +9,13 @@
     "moduleDetection": "force",
     "noEmit": true,
     "strict": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "target": "ES2022"
   },
-  "include": ["electron.vite.config.ts", "electron/**/*.ts"]
+  "include": [
+    "electron.vite.config.ts",
+    "electron/**/*.ts"
+  ]
 }
