@@ -9,26 +9,47 @@ const conversationsFile = () => join(app.getPath('userData'), 'conversations.enc
 
 type Conversation = { id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }
 
-type UsageSummary = { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }
+type UsageBucket = { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }
+type UsageSummary = UsageBucket & { providers: Record<string, UsageBucket & { models: Record<string, UsageBucket> }> }
 type UsageMetadata = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
+
+const emptyUsageBucket = (): UsageBucket => ({ requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastRequestAt: null })
 
 async function readUsage(): Promise<UsageSummary> {
   try {
-    return JSON.parse(await readFile(usageFile(), 'utf8')) as UsageSummary
+    const stored = JSON.parse(await readFile(usageFile(), 'utf8')) as Partial<UsageSummary>
+    const overall = { ...emptyUsageBucket(), ...stored }
+    if (stored.providers) return { ...overall, providers: stored.providers }
+    const historical = { ...emptyUsageBucket(), ...stored }
+    return { ...overall, providers: overall.requests ? { Gemini: { ...historical, models: { 'Earlier requests (model not recorded)': historical } } } : {} }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastRequestAt: null }
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ...emptyUsageBucket(), providers: {} }
     throw error
   }
 }
 
-async function recordUsage(metadata?: UsageMetadata): Promise<void> {
+let usageWriteQueue = Promise.resolve()
+function recordUsage(metadata: UsageMetadata | undefined, provider: string, model: string): Promise<void> {
+  usageWriteQueue = usageWriteQueue.catch(() => undefined).then(async () => {
   const usage = await readUsage()
-  usage.requests += 1
-  usage.inputTokens += metadata?.promptTokenCount ?? 0
-  usage.outputTokens += metadata?.candidatesTokenCount ?? 0
-  usage.totalTokens += metadata?.totalTokenCount ?? 0
-  usage.lastRequestAt = new Date().toISOString()
+  const now = new Date().toISOString()
+  const add = (bucket: UsageBucket) => {
+    bucket.requests += 1
+    bucket.inputTokens += metadata?.promptTokenCount ?? 0
+    bucket.outputTokens += metadata?.candidatesTokenCount ?? 0
+    bucket.totalTokens += metadata?.totalTokenCount ?? 0
+    bucket.lastRequestAt = now
+  }
+  add(usage)
+  const providerUsage = usage.providers[provider] ?? { ...emptyUsageBucket(), models: {} }
+  usage.providers[provider] = providerUsage
+  add(providerUsage)
+  const modelUsage = providerUsage.models[model] ?? emptyUsageBucket()
+  providerUsage.models[model] = modelUsage
+  add(modelUsage)
   await writeFile(usageFile(), JSON.stringify(usage, null, 2), { mode: 0o600 })
+  })
+  return usageWriteQueue
 }
 
 async function readConversations(): Promise<Conversation[]> {
@@ -153,6 +174,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   })
   let response: Response | null = null
   let useFallback = false
+  let usedModel = 'gemini-3.5-flash-lite'
   try {
     response = await request('gemini-3.5-flash-lite', false)
     useFallback = response.status === 503
@@ -161,6 +183,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     else throw error
   }
   if (useFallback) {
+    usedModel = 'gemini-3.8-flash'
     try {
       response = await request('gemini-3.8-flash', true)
     } catch (error) {
@@ -181,7 +204,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: UsageMetadata }
     const text = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
     if (text) event.sender.send('chat:gemini-chunk', text)
-    await recordUsage(payload.usageMetadata)
+    await recordUsage(payload.usageMetadata, 'Gemini', usedModel)
     return { text }
   }
 
@@ -216,7 +239,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     }
     if (done) break
   }
-  await recordUsage(usageMetadata)
+  await recordUsage(usageMetadata, 'Gemini', usedModel)
   return { text: answer }
 })
 

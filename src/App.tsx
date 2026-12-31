@@ -75,7 +75,10 @@ function ProvidersPage() {
 }
 
 function UsagePage() {
-  const [usage, setUsage] = useState<{ requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null } | null>(null)
+  const [usage, setUsage] = useState<{
+    requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null
+    providers: Record<string, { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null; models: Record<string, { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }> }>
+  } | null>(null)
   useEffect(() => {
     void window.chaos.usage.getSummary().then(setUsage)
   }, [])
@@ -88,6 +91,15 @@ function UsagePage() {
   return <section className="providers-page usage-page">
     <div className="providers-heading"><div className="eyebrow">YOUR LOCAL ACTIVITY</div><h1>Usage Tracker</h1><p>Track Gemini requests and token usage reported by the provider.</p></div>
     <div className="usage-grid">{stats.map(stat => <article className="usage-card" key={stat.label}><span>{stat.label}</span><strong>{stat.value}</strong></article>)}</div>
+    <div className="usage-section-heading"><h2>By provider</h2><span>Usage is kept separate for each AI tool</span></div>
+    <div className="usage-provider-list">
+      {Object.entries(usage?.providers ?? {}).map(([provider, totals]) => <article className="usage-provider-card" key={provider}>
+        <div className="usage-provider-heading"><div><span className="eyebrow">PROVIDER</span><h3>{provider}</h3></div><strong>{totals.requests.toLocaleString()} requests</strong></div>
+        <div className="usage-provider-metrics"><span>Input<strong>{totals.inputTokens.toLocaleString()}</strong></span><span>Output<strong>{totals.outputTokens.toLocaleString()}</strong></span><span>Total<strong>{totals.totalTokens.toLocaleString()}</strong></span></div>
+        <div className="usage-model-list"><span className="usage-model-label">Models</span>{Object.entries(totals.models).map(([model, modelTotals]) => <div className="usage-model-row" key={model}><span>{model}</span><span>{modelTotals.requests.toLocaleString()} requests · {modelTotals.totalTokens.toLocaleString()} tokens</span></div>)}</div>
+      </article>)}
+      {Object.keys(usage?.providers ?? {}).length === 0 && <p className="usage-empty">Per-tool totals will appear after you make requests.</p>}
+    </div>
     <div className="provider-security"><LockKeyhole size={15} /><p><strong>Stored on this device.</strong> Usage totals are local to this Windows account. Gemini may omit token counts for some responses; those requests still count toward Requests.</p></div>
     {usage?.lastRequestAt && <p className="usage-last">Last request · {new Date(usage.lastRequestAt).toLocaleString()}</p>}
   </section>
