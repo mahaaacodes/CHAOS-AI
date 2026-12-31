@@ -12,5 +12,8 @@ interface Window {
     chat: {
       generateGemini: (prompt: string, onChunk: (chunk: string) => void) => Promise<{ text: string }>
     }
+    usage: {
+      getSummary: () => Promise<{ requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }>
+    }
   }
 }

@@ -14,5 +14,8 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
       ipcRenderer.on('chat:gemini-chunk', listener)
       return ipcRenderer.invoke('chat:generate-gemini', prompt).finally(() => ipcRenderer.removeListener('chat:gemini-chunk', listener)) as Promise<{ text: string }>
     }
+  }),
+  usage: Object.freeze({
+    getSummary: () => ipcRenderer.invoke('usage:get-summary')
   })
 }))

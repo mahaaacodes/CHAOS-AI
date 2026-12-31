@@ -4,6 +4,29 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 
 const allowedExternalHosts = new Set(['accounts.google.com', 'supabase.com'])
 const geminiCredentialFile = () => join(app.getPath('userData'), 'provider-gemini.enc')
+const usageFile = () => join(app.getPath('userData'), 'usage-summary.json')
+
+type UsageSummary = { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }
+type UsageMetadata = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
+
+async function readUsage(): Promise<UsageSummary> {
+  try {
+    return JSON.parse(await readFile(usageFile(), 'utf8')) as UsageSummary
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastRequestAt: null }
+    throw error
+  }
+}
+
+async function recordUsage(metadata?: UsageMetadata): Promise<void> {
+  const usage = await readUsage()
+  usage.requests += 1
+  usage.inputTokens += metadata?.promptTokenCount ?? 0
+  usage.outputTokens += metadata?.candidatesTokenCount ?? 0
+  usage.totalTokens += metadata?.totalTokenCount ?? 0
+  usage.lastRequestAt = new Date().toISOString()
+  await writeFile(usageFile(), JSON.stringify(usage, null, 2), { mode: 0o600 })
+}
 
 function assertTrustedSender(senderUrl: string): void {
   const parsed = new URL(senderUrl)
@@ -56,6 +79,11 @@ ipcMain.handle('providers:disconnect-gemini', async event => {
   return { connected: false }
 })
 
+ipcMain.handle('usage:get-summary', async event => {
+  assertTrustedSender(event.senderFrame.url)
+  return readUsage()
+})
+
 ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   assertTrustedSender(event.senderFrame.url)
   if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 20_000) {
@@ -102,9 +130,10 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   if (!response.body) throw new Error('Gemini returned no response stream.')
 
   if (!useFallback) {
-    const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+    const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: UsageMetadata }
     const text = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
     if (text) event.sender.send('chat:gemini-chunk', text)
+    await recordUsage(payload.usageMetadata)
     return { text }
   }
 
@@ -112,6 +141,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   const decoder = new TextDecoder()
   let buffer = ''
   let answer = ''
+  let usageMetadata: UsageMetadata | undefined
   while (true) {
     const { done, value } = await reader.read()
     buffer += decoder.decode(value, { stream: !done })
@@ -124,7 +154,8 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
       for (const line of eventText.split('\n')) {
         if (!line.startsWith('data:')) continue
         try {
-          const payload = JSON.parse(line.slice(5).trim()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+          const payload = JSON.parse(line.slice(5).trim()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: UsageMetadata }
+          if (payload.usageMetadata) usageMetadata = payload.usageMetadata
           const chunk = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
           if (chunk) {
             answer += chunk
@@ -137,6 +168,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     }
     if (done) break
   }
+  await recordUsage(usageMetadata)
   return { text: answer }
 })
 

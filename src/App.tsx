@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
-  Compass, Cpu, FileText, KeyRound, LockKeyhole, MessageSquare,
+  Compass, Cpu, FileText, Gauge, KeyRound, LockKeyhole, MessageSquare,
   MoreHorizontal, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
   UserRound, WandSparkles
 } from 'lucide-react'
@@ -13,6 +13,7 @@ const navigation = [
   { label: 'Conversations', icon: MessageSquare },
   { label: 'Models', icon: Cpu },
   { label: 'Providers', icon: Atom },
+  { label: 'Usage Tracker', icon: Gauge },
   { label: 'Compare models', icon: Activity }
 ]
 
@@ -69,6 +70,25 @@ function ProvidersPage() {
       {message && <p className="provider-message" role="status">{message}</p>}
     </article>
     <div className="provider-security"><LockKeyhole size={15} /><p><strong>Local protection is active.</strong> The key is encrypted by Windows for this device. Cloud sync and recovery are not enabled yet.</p></div>
+  </section>
+}
+
+function UsagePage() {
+  const [usage, setUsage] = useState<{ requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null } | null>(null)
+  useEffect(() => {
+    void window.chaos.usage.getSummary().then(setUsage)
+  }, [])
+  const stats = [
+    { label: 'Requests', value: usage?.requests ?? '—' },
+    { label: 'Input tokens', value: usage?.inputTokens.toLocaleString() ?? '—' },
+    { label: 'Output tokens', value: usage?.outputTokens.toLocaleString() ?? '—' },
+    { label: 'Total tokens', value: usage?.totalTokens.toLocaleString() ?? '—' }
+  ]
+  return <section className="providers-page usage-page">
+    <div className="providers-heading"><div className="eyebrow">YOUR LOCAL ACTIVITY</div><h1>Usage Tracker</h1><p>Track Gemini requests and token usage reported by the provider.</p></div>
+    <div className="usage-grid">{stats.map(stat => <article className="usage-card" key={stat.label}><span>{stat.label}</span><strong>{stat.value}</strong></article>)}</div>
+    <div className="provider-security"><LockKeyhole size={15} /><p><strong>Stored on this device.</strong> Usage totals are local to this Windows account. Gemini may omit token counts for some responses; those requests still count toward Requests.</p></div>
+    {usage?.lastRequestAt && <p className="usage-last">Last request · {new Date(usage.lastRequestAt).toLocaleString()}</p>}
   </section>
 }
 
@@ -184,7 +204,7 @@ function App() {
               </div>
             </div>
           </section>
-        ) : activePage === 'Providers' ? <ProvidersPage /> : (
+        ) : activePage === 'Providers' ? <ProvidersPage /> : activePage === 'Usage Tracker' ? <UsagePage /> : (
           <section className="placeholder-page">
             <div className="placeholder-icon"><Bot size={23} /></div>
             <div className="eyebrow">CHAOS AI WORKSPACE</div>
