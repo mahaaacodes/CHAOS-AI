@@ -5,6 +5,9 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 const allowedExternalHosts = new Set(['accounts.google.com', 'supabase.com'])
 const geminiCredentialFile = () => join(app.getPath('userData'), 'provider-gemini.enc')
 const usageFile = () => join(app.getPath('userData'), 'usage-summary.json')
+const conversationsFile = () => join(app.getPath('userData'), 'conversations.enc')
+
+type Conversation = { id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }
 
 type UsageSummary = { requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }
 type UsageMetadata = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
@@ -26,6 +29,24 @@ async function recordUsage(metadata?: UsageMetadata): Promise<void> {
   usage.totalTokens += metadata?.totalTokenCount ?? 0
   usage.lastRequestAt = new Date().toISOString()
   await writeFile(usageFile(), JSON.stringify(usage, null, 2), { mode: 0o600 })
+}
+
+async function readConversations(): Promise<Conversation[]> {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable.')
+    const encrypted = await readFile(conversationsFile())
+    const decoded = safeStorage.decryptString(encrypted)
+    const parsed = JSON.parse(decoded)
+    return Array.isArray(parsed) ? parsed as Conversation[] : []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+}
+
+async function writeConversations(conversations: Conversation[]): Promise<void> {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable.')
+  await writeFile(conversationsFile(), safeStorage.encryptString(JSON.stringify(conversations)), { mode: 0o600 })
 }
 
 function assertTrustedSender(senderUrl: string): void {
@@ -82,6 +103,33 @@ ipcMain.handle('providers:disconnect-gemini', async event => {
 ipcMain.handle('usage:get-summary', async event => {
   assertTrustedSender(event.senderFrame.url)
   return readUsage()
+})
+
+ipcMain.handle('conversations:list', async event => {
+  assertTrustedSender(event.senderFrame.url)
+  return (await readConversations()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+})
+
+ipcMain.handle('conversations:save', async (event, value: unknown) => {
+  assertTrustedSender(event.senderFrame.url)
+  if (!value || typeof value !== 'object') throw new Error('Invalid conversation.')
+  const conversation = value as Conversation
+  if (typeof conversation.id !== 'string' || !/^[\w-]{1,80}$/.test(conversation.id) || typeof conversation.title !== 'string' || !Array.isArray(conversation.messages)) throw new Error('Invalid conversation data.')
+  if (conversation.messages.length > 500 || conversation.messages.some(message => !message || !['user', 'assistant'].includes(message.role) || typeof message.text !== 'string' || message.text.length > 20_000)) throw new Error('Conversation is too large or contains invalid messages.')
+  const conversations = await readConversations()
+  const saved: Conversation = { id: conversation.id, title: conversation.title.slice(0, 120), updatedAt: new Date().toISOString(), messages: conversation.messages }
+  const existing = conversations.findIndex(item => item.id === saved.id)
+  if (existing >= 0) conversations[existing] = saved
+  else conversations.push(saved)
+  await writeConversations(conversations)
+  return { saved: true }
+})
+
+ipcMain.handle('conversations:delete', async (event, id: unknown) => {
+  assertTrustedSender(event.senderFrame.url)
+  if (typeof id !== 'string') throw new Error('Invalid conversation ID.')
+  await writeConversations((await readConversations()).filter(item => item.id !== id))
+  return { deleted: true }
 })
 
 ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {

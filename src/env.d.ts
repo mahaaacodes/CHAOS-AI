@@ -15,5 +15,10 @@ interface Window {
     usage: {
       getSummary: () => Promise<{ requests: number; inputTokens: number; outputTokens: number; totalTokens: number; lastRequestAt: string | null }>
     }
+    conversations: {
+      list: () => Promise<Array<{ id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }>>
+      save: (conversation: { id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }) => Promise<{ saved: true }>
+      delete: (id: string) => Promise<{ deleted: true }>
+    }
   }
 }

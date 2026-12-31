@@ -17,5 +17,10 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
   }),
   usage: Object.freeze({
     getSummary: () => ipcRenderer.invoke('usage:get-summary')
+  }),
+  conversations: Object.freeze({
+    list: () => ipcRenderer.invoke('conversations:list'),
+    save: (conversation: { id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }) => ipcRenderer.invoke('conversations:save', conversation),
+    delete: (id: string) => ipcRenderer.invoke('conversations:delete', id)
   })
 }))

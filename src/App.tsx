@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import './conversations.css'
 import {
   Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
   Compass, Cpu, FileText, Gauge, KeyRound, LockKeyhole, MessageSquare,
@@ -92,26 +93,62 @@ function UsagePage() {
   </section>
 }
 
+function ConversationsPage({ onOpen }: { onOpen: (conversation: { id: string; title: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }) => void }) {
+  const [items, setItems] = useState<Array<{ id: string; title: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }>>([])
+  const [search, setSearch] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void window.chaos.conversations.list().then(setItems).catch(() => setError('Could not load saved conversations.'))
+  }, [])
+  const remove = async (id: string) => {
+    try {
+      await window.chaos.conversations.delete(id)
+      setItems(current => current.filter(item => item.id !== id))
+    } catch {
+      setError('Could not delete that conversation.')
+    }
+  }
+  const filtered = items.filter(item => item.title.toLowerCase().includes(search.toLowerCase()))
+  return <section className="providers-page conversations-page">
+    <div className="providers-heading"><div className="eyebrow">YOUR LOCAL HISTORY</div><h1>Conversations</h1><p>Saved chats are encrypted on this device and stay available when you reopen CHAOS AI.</p></div>
+    <div className="conversation-search"><Search size={15} /><input aria-label="Search conversations" placeholder="Search conversations..." value={search} onChange={event => setSearch(event.target.value)} /></div>
+    <div className="conversation-list">{filtered.map(item => <article className="conversation-row" key={item.id}><button className="conversation-open" onClick={() => onOpen(item)}><MessageSquare size={16} /><span><strong>{item.title}</strong><small>{new Date(item.updatedAt).toLocaleString()} · {item.messages.length} messages</small></span></button><button className="conversation-delete" aria-label={`Delete ${item.title}`} onClick={() => void remove(item.id)}>Delete</button></article>)}{filtered.length === 0 && !error && <p className="conversation-empty">{items.length ? 'No conversations match that search.' : 'Your saved conversations will appear here.'}</p>}</div>
+    {error && <p className="provider-message" role="status">{error}</p>}
+  </section>
+}
+
 function App() {
   const [activePage, setActivePage] = useState('New chat')
   const [prompt, setPrompt] = useState('')
   const [messages, setMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([])
   const [generating, setGenerating] = useState(false)
+  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [conversationTitle, setConversationTitle] = useState('')
 
   const sendMessage = async () => {
     const question = prompt.trim()
     if (!question || generating) return
     setPrompt('')
-    setMessages(current => [...current, { role: 'user', text: question }, { role: 'assistant', text: '' }])
+    const id = conversationId ?? crypto.randomUUID()
+    const title = conversationTitle || question.slice(0, 72)
+    const pendingMessages = [...messages, { role: 'user' as const, text: question }, { role: 'assistant' as const, text: '' }]
+    setConversationId(id)
+    setConversationTitle(title)
+    setMessages(pendingMessages)
     setGenerating(true)
     try {
       const result = await window.chaos.chat.generateGemini(question, chunk => {
         setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: message.text + chunk } : message))
       })
-      if (!result.text) setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: 'Gemini returned an empty response.' } : message))
+      const answer = result.text || 'Gemini returned an empty response.'
+      const completed = [...pendingMessages.slice(0, -1), { role: 'assistant' as const, text: answer }]
+      setMessages(completed)
+      await window.chaos.conversations.save({ id, title, updatedAt: new Date().toISOString(), messages: completed })
     } catch (error) {
       const detail = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : 'Gemini request failed.'
-      setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: detail } : message))
+      const failed = [...pendingMessages.slice(0, -1), { role: 'assistant' as const, text: detail }]
+      setMessages(failed)
+      try { await window.chaos.conversations.save({ id, title, updatedAt: new Date().toISOString(), messages: failed }) } catch { /* Keep the generation error visible if local saving fails. */ }
     } finally {
       setGenerating(false)
     }
@@ -119,7 +156,22 @@ function App() {
 
   const choosePage = (label: string) => {
     setActivePage(label)
-    if (label === 'New chat') setPrompt('')
+    if (label === 'New chat') {
+      setPrompt('')
+      if (conversationId) {
+        setConversationId(null)
+        setConversationTitle('')
+        setMessages([])
+      }
+    }
+  }
+
+  const openConversation = (conversation: { id: string; title: string; messages: Array<{ role: 'user' | 'assistant'; text: string }> }) => {
+    setConversationId(conversation.id)
+    setConversationTitle(conversation.title)
+    setMessages(conversation.messages)
+    setPrompt('')
+    setActivePage('New chat')
   }
 
   return (
@@ -204,7 +256,7 @@ function App() {
               </div>
             </div>
           </section>
-        ) : activePage === 'Providers' ? <ProvidersPage /> : activePage === 'Usage Tracker' ? <UsagePage /> : (
+        ) : activePage === 'Providers' ? <ProvidersPage /> : activePage === 'Usage Tracker' ? <UsagePage /> : activePage === 'Conversations' ? <ConversationsPage onOpen={openConversation} /> : (
           <section className="placeholder-page">
             <div className="placeholder-icon"><Bot size={23} /></div>
             <div className="eyebrow">CHAOS AI WORKSPACE</div>
