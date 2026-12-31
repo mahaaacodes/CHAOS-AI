@@ -2,7 +2,7 @@
 
 A Windows desktop workspace for working with AI models through provider accounts and API keys that you control.
 
-> **Development status:** Early development. Provider connections, encrypted local API-key storage, provider-specific model discovery, and per-provider model preferences are implemented. Chat generation and model comparison are currently Gemini-only. Authentication, cloud sync, a zero-knowledge vault, and a Windows installer are planned work—not current features.
+> **Development status:** Early development. Provider connections, encrypted local API-key storage, provider-specific model discovery, per-provider model preferences, and chat routing through the selected provider/model are implemented. Model comparison is currently Gemini-only. Authentication, cloud sync, a zero-knowledge vault, and a Windows installer are planned work—not current features.
 
 ## What works today
 
@@ -11,7 +11,8 @@ A Windows desktop workspace for working with AI models through provider accounts
 - **Local credential protection:** each provider key is encrypted separately using Electron's `safeStorage` API.
 - **Provider-specific model discovery:** fetch models from each provider using that provider's saved API key. The Models page shows models only for connected providers.
 - **Per-provider model preference:** choose and save a preferred model for each connected provider.
-- **Gemini chat:** send prompts to Gemini and display the response. Other provider chat execution is not wired into the chat composer yet.
+- **Home chat model picker:** choose any discovered model from any connected provider directly in the chat composer.
+- **Multi-provider chat:** route text prompts through the selected Gemini, OpenAI, Anthropic, Groq, xAI, or NVIDIA NIM model using that provider's saved key.
 - **Gemini model comparison:** send the same prompt to multiple available Gemini models and compare their responses.
 - **Conversation history:** save, list, and delete conversations locally. Conversation data is encrypted using Electron's `safeStorage` API.
 - **Usage summary:** track request and token counts by provider and model.
@@ -50,7 +51,7 @@ Dependency versions are managed in `package.json` and `package-lock.json`.
 - A supported Node.js LTS release and its bundled npm.
 - Git for Windows.
 - Internet access to install packages and download the Electron binary.
-- At least one supported provider API key to connect that provider. A Gemini API key is required for the current chat and model-comparison features.
+- At least one supported provider API key to connect that provider and use its listed models in chat. A Gemini API key is required for the current model-comparison feature.
 
 Electron recommends using a current Node.js LTS release for development. See the [Electron prerequisites](https://www.electronjs.org/docs/latest/tutorial/tutorial-1-prerequisites) and [Node.js release schedule](https://nodejs.org/en/about/previous-releases).
 
@@ -124,7 +125,7 @@ If installation still fails, inspect the verbose output and consult the [officia
 - Provider keys are decrypted in the Electron main process only when requesting that provider's model catalogue.
 - Provider model preferences are stored locally as non-secret configuration.
 - Conversation history is encrypted locally with Electron's `safeStorage` API.
-- Gemini requests are made from the Electron main process directly to Google's Gemini API using the user's configured key.
+- Provider requests are made from the Electron main process directly to the selected provider API using the user's configured key.
 - Usage summaries are stored locally as application data.
 - Do not commit API keys, local environment files, credentials, or personal conversation data to the repository.
 - Local encryption should not be described as E2EE, zero-knowledge storage, or cloud-vault security.
