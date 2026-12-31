@@ -338,6 +338,7 @@ function ProvidersPage() {
     </article>
 
     <div className="provider-security"><LockKeyhole size={15} /><p><strong>Local key protection.</strong> Every provider key is encrypted with Electron safeStorage for this Windows account. Keys are decrypted only in the Electron main process when communicating directly with the provider. Cloud sync and account recovery are not enabled yet.</p></div>
+    <p className="provider-roadmap-note">Provider keys and model preferences are saved. The chat composer still uses its existing Gemini flow; multi-provider chat selection is the next integration step.</p>
   </section>
 }
 
