@@ -403,10 +403,75 @@ function App() {
   const [generating, setGenerating] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [conversationTitle, setConversationTitle] = useState('')
+  const [connectedModelGroups, setConnectedModelGroups] = useState<ConnectedModels[]>([])
+  const [chatModelsLoading, setChatModelsLoading] = useState(true)
+  const [selectedChatModelKey, setSelectedChatModelKey] = useState(() => localStorage.getItem('chaos.selectedChatModel') ?? '')
+  const [chatModelError, setChatModelError] = useState('')
+
+  const chatModelChoices = connectedModelGroups.flatMap(group => group.models.map(model => ({
+    key: `${group.providerId}::${model.id}`,
+    providerId: group.providerId,
+    providerName: group.providerName,
+    modelId: model.id,
+    modelName: model.name
+  })))
+  const selectedChatModel = chatModelChoices.find(choice => choice.key === selectedChatModelKey)
+
+  const refreshConnectedModels = async () => {
+    setChatModelsLoading(true)
+    setChatModelError('')
+    try {
+      const groups = await window.chaos.models.listConnected()
+      setConnectedModelGroups(groups)
+      const choices = groups.flatMap(group => group.models.map(model => ({
+        key: `${group.providerId}::${model.id}`,
+        providerId: group.providerId,
+        modelId: model.id
+      })))
+      const savedChoice = choices.find(choice => choice.key === selectedChatModelKey)
+      const preferredChoice = groups.flatMap(group => group.models.map(model => ({
+        key: `${group.providerId}::${model.id}`,
+        providerId: group.providerId,
+        modelId: model.id
+      }))).find(choice => groups.find(group => group.providerId === choice.providerId)?.selectedModel === choice.modelId)
+      const nextChoice = savedChoice ?? preferredChoice ?? choices[0]
+      const nextKey = nextChoice?.key ?? ''
+      setSelectedChatModelKey(nextKey)
+      if (nextKey) localStorage.setItem('chaos.selectedChatModel', nextKey)
+      else localStorage.removeItem('chaos.selectedChatModel')
+    } catch (reason) {
+      setChatModelError(reason instanceof Error ? reason.message : 'Could not load connected models.')
+    } finally {
+      setChatModelsLoading(false)
+    }
+  }
+
+  useEffect(() => { void refreshConnectedModels() }, [])
+
+  const chooseChatModel = (key: string) => {
+    setSelectedChatModelKey(key)
+    setChatModelError('')
+    if (!key) {
+      localStorage.removeItem('chaos.selectedChatModel')
+      return
+    }
+    localStorage.setItem('chaos.selectedChatModel', key)
+    const choice = chatModelChoices.find(item => item.key === key)
+    if (choice) {
+      void window.chaos.providers.setModel(choice.providerId, choice.modelId).catch(reason => {
+        setChatModelError(reason instanceof Error ? reason.message : 'Could not save this model preference.')
+      })
+    }
+  }
 
   const sendMessage = async () => {
     const question = prompt.trim()
     if (!question || generating) return
+    if (!selectedChatModel) {
+      setChatModelError('Connect a provider and choose an available model before sending a message.')
+      setActivePage('Providers')
+      return
+    }
     setPrompt('')
     const id = conversationId ?? crypto.randomUUID()
     const title = conversationTitle || question.slice(0, 72)
@@ -416,15 +481,15 @@ function App() {
     setMessages(pendingMessages)
     setGenerating(true)
     try {
-      const result = await window.chaos.chat.generateGemini(question, chunk => {
+      const result = await window.chaos.chat.generate(selectedChatModel.providerId, selectedChatModel.modelId, question, chunk => {
         setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: message.text + chunk } : message))
       })
-      const answer = result.text || 'Gemini returned an empty response.'
+      const answer = result.text || `${selectedChatModel.modelName} returned an empty response.`
       const completed = [...pendingMessages.slice(0, -1), { role: 'assistant' as const, text: answer }]
       setMessages(completed)
       await window.chaos.conversations.save({ id, title, updatedAt: new Date().toISOString(), messages: completed })
     } catch (error) {
-      const detail = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : 'Gemini request failed.'
+      const detail = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : 'Model request failed.'
       const failed = [...pendingMessages.slice(0, -1), { role: 'assistant' as const, text: detail }]
       setMessages(failed)
       try { await window.chaos.conversations.save({ id, title, updatedAt: new Date().toISOString(), messages: failed }) } catch { /* Keep the generation error visible if local saving fails. */ }
@@ -437,6 +502,7 @@ function App() {
     setActivePage(label)
     if (label === 'New chat') {
       setPrompt('')
+      void refreshConnectedModels()
       if (conversationId) {
         setConversationId(null)
         setConversationTitle('')
@@ -514,7 +580,7 @@ function App() {
               <h1>One workspace.<br /><span>Every possibility.</span></h1>
               <p className="welcome-copy">Bring your favorite models together. Your accounts,<br className="desktop-break" /> your conversations, all in one place.</p>
 
-              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>Your workspace is ready for setup</strong><p>Connect a provider to start a conversation with your own API key.</p></div><ArrowRight size={16} className="setup-arrow" /></div>
+              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>{chatModelChoices.length ? 'Your models are ready' : 'Your workspace is ready for setup'}</strong><p>{chatModelChoices.length ? 'Choose a model below and start a conversation using its connected API key.' : 'Connect a provider to load models and start a conversation with your own API key.'}</p></div><ArrowRight size={16} className="setup-arrow" /></div>
 
               <div className="starter-grid">
                 {starters.map(({ icon: Icon, title, prompt: starterPrompt }) => (
@@ -524,14 +590,31 @@ function App() {
                 ))}
               </div>
 
-              {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="message-role">{message.role === 'user' ? 'YOU' : 'GEMINI'}</span>{message.role === 'assistant' && message.text ? <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown></div> : <p>{message.text || (generating && index === messages.length - 1 ? 'Thinking…' : '')}</p>}</div>)}</div>}
+              {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="message-role">{message.role === 'user' ? 'YOU' : (selectedChatModel?.providerName ?? 'ASSISTANT').toUpperCase()}</span>{message.role === 'assistant' && message.text ? <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown></div> : <p>{message.text || (generating && index === messages.length - 1 ? 'Thinking…' : '')}</p>}</div>)}</div>}
 
               <div className="composer-wrap">
                 <div className="composer">
-                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage() } }} placeholder="Ask Gemini anything..." rows={2} aria-label="Message" />
-                  <div className="composer-footer"><div className="model-picker"><span className="model-dot gemini-dot" /><span>Gemini 3.5 Flash-Lite</span></div><div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled={!prompt.trim() || generating} onClick={() => void sendMessage()}><ArrowDown size={16} /></button></div></div>
+                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage() } }} placeholder={selectedChatModel ? `Message ${selectedChatModel.modelName}...` : 'Connect a provider to start chatting...'} rows={2} aria-label="Message" />
+                  <div className="composer-footer">
+                    <label className="model-picker" aria-label="Choose provider and model">
+                      <span className="model-dot gemini-dot" />
+                      <select value={selectedChatModelKey} disabled={chatModelsLoading || generating || chatModelChoices.length === 0} onChange={event => chooseChatModel(event.target.value)} aria-label="Choose provider and model">
+                        {chatModelChoices.length === 0
+                          ? <option value="">{chatModelsLoading ? 'Loading connected models…' : 'Connect a provider'}
+                            </option>
+                          : connectedModelGroups.map(group => group.models.length > 0
+                            ? <optgroup key={group.providerId} label={group.providerName}>
+                                {group.models.map(model => <option key={`${group.providerId}::${model.id}`} value={`${group.providerId}::${model.id}`}>{model.name}</option>)}
+                              </optgroup>
+                            : null)}
+                      </select>
+                      {chatModelsLoading && <span className="model-picker-loading">Loading…</span>}
+                    </label>
+                    <div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled={!prompt.trim() || !selectedChatModel || generating} onClick={() => void sendMessage()}><ArrowDown size={16} /></button></div>
+                  </div>
+                  {chatModelError && <p className="chat-model-error" role="status">{chatModelError}</p>}
                 </div>
-                <p className="composer-caption"><LockKeyhole size={12} /> Your prompts go directly to the provider you choose.</p>
+                <p className="composer-caption"><LockKeyhole size={12} /> Requests are sent directly to the selected provider using your saved API key.</p>
               </div>
             </div>
           </section>
