@@ -1,0 +1,127 @@
+import { useState } from 'react'
+import {
+  Activity, ArrowDown, ArrowRight, Atom, Bot, Check, ChevronDown, CircleHelp,
+  Command, Compass, Cpu, FileText, Github, LockKeyhole, MessageSquare,
+  MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
+  UserRound, WandSparkles
+} from 'lucide-react'
+
+const navigation = [
+  { label: 'New chat', icon: SquarePen },
+  { label: 'Conversations', icon: MessageSquare },
+  { label: 'Models', icon: Cpu },
+  { label: 'Providers', icon: Atom },
+  { label: 'Compare models', icon: Activity }
+]
+
+const starters = [
+  { icon: Compass, title: 'Explore an idea', prompt: 'Help me explore an idea I have' },
+  { icon: FileText, title: 'Write something', prompt: 'Help me draft something' },
+  { icon: WandSparkles, title: 'Make a plan', prompt: 'Help me make a plan for' }
+]
+
+function App() {
+  const [activePage, setActivePage] = useState('New chat')
+  const [prompt, setPrompt] = useState('')
+
+  const choosePage = (label: string) => {
+    setActivePage(label)
+    if (label === 'New chat') setPrompt('')
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand-row">
+          <div className="brand-mark"><Atom size={19} strokeWidth={1.8} /></div>
+          <span className="brand-name">CHAOS<span>AI</span></span>
+          <button className="icon-button sidebar-more" aria-label="More options"><MoreHorizontal size={18} /></button>
+        </div>
+
+        <button className="workspace-switcher">
+          <span className="workspace-avatar">M</span>
+          <span className="workspace-copy"><strong>My workspace</strong><small>Personal</small></span>
+          <ChevronDown size={15} />
+        </button>
+
+        <div className="side-section-label">WORKSPACE</div>
+        <nav className="primary-nav" aria-label="Workspace">
+          {navigation.map(({ label, icon: Icon }) => (
+            <button key={label} className={`nav-item ${activePage === label ? 'selected' : ''}`} onClick={() => choosePage(label)}>
+              <Icon size={17} strokeWidth={1.8} />
+              <span>{label}</span>
+              {label === 'New chat' && <span className="shortcut">⌘ K</span>}
+            </button>
+          ))}
+        </nav>
+
+        <div className="side-divider" />
+        <div className="history-heading"><span className="side-section-label">RECENT</span><button className="icon-button" aria-label="Search conversations"><Search size={15} /></button></div>
+        <div className="history-empty"><MessageSquare size={16} /><span>Your conversations<br />will show up here.</span></div>
+
+        <div className="sidebar-spacer" />
+        <div className="vault-card">
+          <div className="vault-card-icon"><LockKeyhole size={15} /></div>
+          <div><strong>Your keys stay yours</strong><p>Provider keys are designed to be encrypted on your device.</p></div>
+          <ShieldCheck className="vault-check" size={15} />
+        </div>
+        <button className="nav-item bottom-link" onClick={() => choosePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>
+        <button className="profile-row" onClick={() => choosePage('Account')}>
+          <span className="profile-avatar"><UserRound size={16} /></span>
+          <span className="profile-copy"><strong>Local workspace</strong><small>Not signed in</small></span>
+          <MoreHorizontal size={17} />
+        </button>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePage}</strong></div>
+          <div className="topbar-actions">
+            <span className="privacy-pill"><span className="status-dot" />Private workspace</span>
+            <button className="help-button"><CircleHelp size={16} /> Help</button>
+          </div>
+        </header>
+
+        {activePage === 'New chat' ? (
+          <section className="chat-home">
+            <div className="welcome-wrap">
+              <div className="welcome-kicker"><span className="kicker-line" /> YOUR AI WORKSPACE <span className="kicker-line" /></div>
+              <div className="hero-mark"><div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><Atom size={34} strokeWidth={1.2} /></div>
+              <h1>One workspace.<br /><span>Every possibility.</span></h1>
+              <p className="welcome-copy">Bring your favorite models together. Your accounts,<br className="desktop-break" /> your conversations, all in one place.</p>
+
+              <div className="setup-note"><div className="setup-note-icon"><Sparkles size={16} /></div><div><strong>Your workspace is ready for setup</strong><p>Connect a provider to start a conversation with your own API key.</p></div><ArrowRight size={16} className="setup-arrow" /></div>
+
+              <div className="starter-grid">
+                {starters.map(({ icon: Icon, title, prompt: starterPrompt }) => (
+                  <button key={title} className="starter-card" onClick={() => setPrompt(starterPrompt)}>
+                    <span className="starter-icon"><Icon size={16} /></span><span>{title}</span><ArrowRight size={14} className="starter-arrow" />
+                  </button>
+                ))}
+              </div>
+
+              <div className="composer-wrap">
+                <div className="composer">
+                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Ask anything, or connect a provider to begin..." rows={2} aria-label="Message" />
+                  <div className="composer-footer"><div className="model-picker" aria-disabled="true"><span className="model-dot" /><span>Choose a model</span><ChevronDown size={14} /></div><div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled><ArrowDown size={16} /></button></div></div>
+                </div>
+                <p className="composer-caption"><LockKeyhole size={12} /> Your prompts go directly to the provider you choose.</p>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <section className="placeholder-page">
+            <div className="placeholder-icon"><Bot size={23} /></div>
+            <div className="eyebrow">CHAOS AI WORKSPACE</div>
+            <h1>{activePage}</h1>
+            <p>This area will be available as the workspace foundation is built out.</p>
+            <button className="back-home" onClick={() => choosePage('New chat')}><ArrowRight size={15} /> Back to new chat</button>
+          </section>
+        )}
+        <div className="build-stamp"><span>FOUNDATION</span><span className="stamp-dot">·</span><span>EARLY ACCESS</span><span className="stamp-icon"><Check size={11} /></span></div>
+      </main>
+    </div>
+  )
+}
+
+export default App
