@@ -83,9 +83,27 @@ async function writeConversations(conversations: Conversation[]): Promise<void> 
   await writeFile(conversationsFile(), safeStorage.encryptString(JSON.stringify(conversations)), { mode: 0o600 })
 }
 
-function assertTrustedSender(senderUrl: string): void {
-  const parsed = new URL(senderUrl)
-  const isDev = process.env.ELECTRON_RENDERER_URL && senderUrl.startsWith(process.env.ELECTRON_RENDERER_URL)
+function assertTrustedSender(event: Electron.IpcMainInvokeEvent): void {
+  const frame = event.senderFrame
+  if (!frame) throw new Error('Untrusted renderer')
+
+  let parsed: URL
+  try {
+    parsed = new URL(frame.url)
+  } catch {
+    throw new Error('Untrusted renderer')
+  }
+
+  const rendererUrl = process.env.ELECTRON_RENDERER_URL
+  let isDev = false
+  if (rendererUrl) {
+    try {
+      isDev = parsed.origin === new URL(rendererUrl).origin
+    } catch {
+      isDev = false
+    }
+  }
+
   const isPackaged = parsed.protocol === 'file:'
   if (!isDev && !isPackaged) throw new Error('Untrusted renderer')
 }
@@ -102,7 +120,7 @@ async function readGeminiKey(): Promise<string | null> {
 }
 
 ipcMain.handle('providers:connect-gemini', async (event, candidate: unknown) => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   if (typeof candidate !== 'string' || candidate.trim().length < 20 || candidate.length > 512) {
     throw new Error('Enter a valid Gemini API key.')
   }
@@ -123,31 +141,31 @@ ipcMain.handle('providers:connect-gemini', async (event, candidate: unknown) => 
 })
 
 ipcMain.handle('providers:gemini-status', async event => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   const key = await readGeminiKey()
   return { connected: key !== null }
 })
 
 ipcMain.handle('providers:disconnect-gemini', async event => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   await rm(geminiCredentialFile(), { force: true })
   return { connected: false }
 })
 
 ipcMain.handle('usage:get-summary', async event => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   return readUsage()
 })
 
 ipcMain.handle('models:list-gemini', async event => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   const apiKey = await readGeminiKey()
   if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
   return fetchGeminiModels(apiKey)
 })
 
 ipcMain.handle('chat:compare-gemini', async (event, value: unknown) => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   if (!value || typeof value !== 'object') throw new Error('Invalid comparison request.')
   const input = value as { prompt?: unknown; models?: unknown }
   if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000) throw new Error('Enter a message up to 20,000 characters.')
@@ -156,7 +174,7 @@ ipcMain.handle('chat:compare-gemini', async (event, value: unknown) => {
   const apiKey = await readGeminiKey()
   if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
   const available = new Set((await fetchGeminiModels(apiKey)).map(model => model.id))
-  const models = [...new Set(input.models as string[])]
+  const models = Array.from(new Set(input.models as string[]))
   if (models.length !== input.models.length || models.some(model => !available.has(model))) throw new Error('One or more selected models are no longer available. Refresh the Models page.')
   return Promise.all(models.map(async model => {
     try {
@@ -177,12 +195,12 @@ ipcMain.handle('chat:compare-gemini', async (event, value: unknown) => {
 })
 
 ipcMain.handle('conversations:list', async event => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   return (await readConversations()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 })
 
 ipcMain.handle('conversations:save', async (event, value: unknown) => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   if (!value || typeof value !== 'object') throw new Error('Invalid conversation.')
   const conversation = value as Conversation
   if (typeof conversation.id !== 'string' || !/^[\w-]{1,80}$/.test(conversation.id) || typeof conversation.title !== 'string' || !Array.isArray(conversation.messages)) throw new Error('Invalid conversation data.')
@@ -197,14 +215,14 @@ ipcMain.handle('conversations:save', async (event, value: unknown) => {
 })
 
 ipcMain.handle('conversations:delete', async (event, id: unknown) => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   if (typeof id !== 'string') throw new Error('Invalid conversation ID.')
   await writeConversations((await readConversations()).filter(item => item.id !== id))
   return { deleted: true }
 })
 
 ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
-  assertTrustedSender(event.senderFrame.url)
+  assertTrustedSender(event)
   if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 20_000) {
     throw new Error('Enter a message up to 20,000 characters.')
   }
