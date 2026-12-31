@@ -288,7 +288,7 @@ ipcMain.handle('models:list-connected', async event => {
       }
     }
   }))
-  return connected.filter((provider): provider is NonNullable<typeof provider> => provider !== null)
+  return connected.filter(provider => provider !== null)
 })
 
 ipcMain.handle('providers:connect-gemini', async (event, candidate: unknown) => {
