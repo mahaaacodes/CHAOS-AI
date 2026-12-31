@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
     disconnectGemini: () => ipcRenderer.invoke('providers:disconnect-gemini')
   }),
   chat: Object.freeze({
+    generate: (providerId: string, modelId: string, prompt: string, onChunk: (chunk: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, chunk: string) => onChunk(chunk)
+      ipcRenderer.on('chat:provider-chunk', listener)
+      return ipcRenderer.invoke('chat:generate', { providerId, modelId, prompt })
+        .finally(() => ipcRenderer.removeListener('chat:provider-chunk', listener)) as Promise<{ text: string; providerId: string; modelId: string }>
+    },
     generateGemini: (prompt: string, onChunk: (chunk: string) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, chunk: string) => onChunk(chunk)
       ipcRenderer.on('chat:gemini-chunk', listener)
