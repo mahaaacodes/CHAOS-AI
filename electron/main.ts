@@ -37,9 +37,9 @@ function isChatModelCandidate(modelId: string, displayName = ''): boolean {
   const identity = `${modelId} ${displayName}`.toLowerCase()
   const nonChatPatterns = [
     /embedding|embed(?:-|_|$)/,
-    /whisper|transcri(?:be|ption)|\\basr\\b|text-to-speech|\\btts\\b|speech|audio|music|lyria|\\blyra\\b/,
+    /whisper|transcri(?:be|ption)|\basr\b|text-to-speech|\btts\b|speech|audio|music|lyria|\blyra\b/,
     /nano[-_ ]?banana|imagen|veo|image[-_ ]?(?:generation|gen|editing)|video[-_ ]?(?:generation|gen|detector)|synthetic-video/,
-    /moderation|rerank|classifier|classification|detector|detection|gliner|\\bpii\\b|ocr|segmentation|depth-estimation/,
+    /moderation|rerank|classifier|classification|detector|detection|gliner|\bpii\b|ocr|segmentation|depth-estimation/,
     /starcoder|cosmos-reason/
   ]
   return !nonChatPatterns.some(pattern => pattern.test(identity))
