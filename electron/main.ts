@@ -70,15 +70,15 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }],
       generationConfig: model === 'gemini-3.8-flash'
-        ? { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'LOW' } }
-        : { maxOutputTokens: 1024 }
+        ? { maxOutputTokens: 512, thinkingConfig: { thinkingLevel: 'LOW' } }
+        : { maxOutputTokens: 512 }
     }),
-    signal: AbortSignal.timeout(streaming ? 30_000 : 30_000)
+    signal: AbortSignal.timeout(streaming ? 20_000 : 15_000)
   })
   let response: Response | null = null
   let useFallback = false
   try {
-    response = await request('gemini-3.8-flash', true)
+    response = await request('gemini-3.5-flash-lite', false)
     useFallback = response.status === 503
   } catch (error) {
     if (error instanceof DOMException && error.name === 'TimeoutError') useFallback = true
@@ -86,7 +86,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   }
   if (useFallback) {
     try {
-      response = await request('gemini-3.5-flash-lite', false)
+      response = await request('gemini-3.8-flash', true)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('Gemini timed out on both models. Try again later.')
       throw error
@@ -101,7 +101,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
   }
   if (!response.body) throw new Error('Gemini returned no response stream.')
 
-  if (useFallback) {
+  if (!useFallback) {
     const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
     const text = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
     if (text) event.sender.send('chat:gemini-chunk', text)

@@ -176,7 +176,7 @@ function App() {
               <div className="composer-wrap">
                 <div className="composer">
                   <textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage() } }} placeholder="Ask Gemini anything..." rows={2} aria-label="Message" />
-                  <div className="composer-footer"><div className="model-picker"><span className="model-dot gemini-dot" /><span>Gemini 3.8 Flash</span></div><div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled={!prompt.trim() || generating} onClick={() => void sendMessage()}><ArrowDown size={16} /></button></div></div>
+                  <div className="composer-footer"><div className="model-picker"><span className="model-dot gemini-dot" /><span>Gemini 3.5 Flash-Lite</span></div><div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled={!prompt.trim() || generating} onClick={() => void sendMessage()}><ArrowDown size={16} /></button></div></div>
                 </div>
                 <p className="composer-caption"><LockKeyhole size={12} /> Your prompts go directly to the provider you choose.</p>
               </div>
