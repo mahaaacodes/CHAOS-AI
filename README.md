@@ -1,37 +1,142 @@
 # CHAOS AI
 
-CHAOS AI is a Windows desktop workspace for using AI providers through user-owned accounts and credentials.
+A Windows desktop workspace for working with AI models through provider accounts and API keys that you control.
 
-## Project foundation
+> **Development status:** Early development. Gemini is the only integrated AI provider today. Authentication, cloud sync, a zero-knowledge vault, additional providers, and a Windows installer are planned work—not current features.
 
-The initial desktop shell uses Electron, React and TypeScript. Electron creates a context-isolated, sandboxed renderer with Node integration disabled. The renderer currently contains only the first workspace layout; provider access, authentication, persistence and encryption are not implemented yet.
+## What works today
+
+- **Electron desktop shell** built with React and TypeScript.
+- **Gemini connection:** add, validate, and disconnect a Gemini API key.
+- **Local credential protection:** the Gemini key is stored using Electron's `safeStorage` API.
+- **Gemini chat:** send prompts to Gemini and display the response.
+- **Model discovery:** retrieve the text-generation models available to the connected Gemini account.
+- **Model comparison:** send the same prompt to multiple available Gemini models and compare their responses.
+- **Conversation history:** save, list, and delete conversations locally. Conversation data is encrypted using Electron's `safeStorage` API.
+- **Usage summary:** track request and token counts by provider and model.
+- **Renderer security boundaries:** the renderer communicates with the Electron main process through a restricted preload API and IPC handlers validate the sender.
+
+## Current limitations
+
+The following are **not implemented yet**:
+
+- Google sign-in or user accounts.
+- Supabase or another cloud backend, database, or cloud synchronization.
+- A zero-knowledge / end-to-end encrypted credential vault, recovery keys, or trusted-device management.
+- Providers other than Gemini.
+- Cross-device conversation synchronization.
+- A packaged Windows installer, auto-updates, or release distribution workflow.
+
+The current local encryption is **not** a zero-knowledge or end-to-end encryption system. Electron's `safeStorage` protects local secrets using the operating system's credential facilities; it does not provide cloud key synchronization or a user-controlled recovery mechanism.
+
+## Tech stack
+
+| Area | Technology |
+| --- | --- |
+| Desktop runtime | Electron |
+| Build tooling | electron-vite, Vite |
+| UI | React, TypeScript |
+| Icons | lucide-react |
+| Markdown rendering | react-markdown, remark-gfm |
+| Gemini integration | Google Gemini Developer API via the Electron main process |
+| Local secret / conversation encryption | Electron `safeStorage` |
+
+Dependency versions are managed in `package.json` and `package-lock.json`.
 
 ## Requirements
 
-- Windows 10 or 11
-- Node.js (LTS recommended) and npm
-- Git for Windows
+- Windows 10 or Windows 11 (x64 development environment).
+- A supported Node.js LTS release and its bundled npm.
+- Git for Windows.
+- Internet access to install packages and download the Electron binary.
+- A Gemini API key to use Gemini features.
+
+Electron recommends using a current Node.js LTS release for development. See the [Electron prerequisites](https://www.electronjs.org/docs/latest/tutorial/tutorial-1-prerequisites) and [Node.js release schedule](https://nodejs.org/en/about/previous-releases).
 
 ## Run locally
 
-From Command Prompt, in the project directory:
+Open Command Prompt or PowerShell in the repository directory.
+
+1. Install dependencies:
+
+   ```cmd
+   npm install
+   ```
+
+2. Check TypeScript:
+
+   ```cmd
+   npm run typecheck
+   ```
+
+3. Start the desktop app in development mode:
+
+   ```cmd
+   npm run dev
+   ```
+
+To create the application build output:
 
 ```cmd
-npm install
-npm run dev
+npm run build
 ```
 
-Create a production build with `npm run build`. The current foundation does not yet package a Windows installer.
+To preview the built application:
 
-## Planned implementation order
+```cmd
+npm run preview
+```
 
-1. Desktop shell and security boundaries
-2. Supabase Google sign-in with PKCE and a desktop callback flow
-3. User-scoped database schema and RLS migrations
-4. Vault threat model, key lifecycle, device authorization and recovery design
-5. Local encrypted credential storage and synchronization format
-6. First provider adapter and direct user-key requests
-7. Conversation persistence and chat streaming
-8. Additional providers, sync, device controls and Windows packaging
+The current build configuration creates Electron/Vite build output. It does **not** create a distributable Windows installer.
 
-Provider API availability, SDK compatibility, OAuth setup and Supabase plan limits must be checked against current vendor documentation before those integrations are implemented. Provider keys must never be sent to the CHAOS AI backend for inference.
+## Available scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm install` | Install project dependencies |
+| `npm run typecheck` | Run TypeScript checks for renderer and Electron configuration |
+| `npm run dev` | Start the Electron/Vite development environment |
+| `npm run build` | Build the main, preload, and renderer bundles |
+| `npm run preview` | Preview the built application |
+
+## Electron installation troubleshooting
+
+Electron requires a platform-specific binary in addition to its npm package. If the package is present but Electron reports that it did not install correctly:
+
+1. Retry the Electron install script with visible output:
+
+   ```cmd
+   npm rebuild electron --foreground-scripts --verbose
+   ```
+
+2. Check whether the binary is present:
+
+   ```cmd
+   npx electron --version
+   ```
+
+If installation still fails, inspect the verbose output and consult the [official Electron installation FAQ](https://www.electronjs.org/docs/latest/faq) before changing project dependencies. Network restrictions, proxies, and download configuration can affect binary installation.
+
+## Security and data handling
+
+- The Gemini API key is encrypted locally with Electron's `safeStorage` API.
+- Conversation history is encrypted locally with Electron's `safeStorage` API.
+- Gemini requests are made from the Electron main process directly to Google's Gemini API using the user's configured key.
+- Usage summaries are stored locally as application data.
+- Do not commit API keys, local environment files, credentials, or personal conversation data to the repository.
+- Local encryption should not be described as E2EE, zero-knowledge storage, or cloud-vault security.
+
+Review the threat model and complete a security audit before distributing production builds.
+
+## Planned implementation roadmap
+
+1. Stabilize the desktop shell, build, and security boundaries.
+2. Design account authentication and the desktop sign-in flow.
+3. Define the user-scoped database schema and row-level access policies.
+4. Specify the vault threat model, key lifecycle, recovery, and device authorization.
+5. Implement client-side vault encryption and encrypted synchronization.
+6. Add provider adapters while keeping provider credentials out of the application backend.
+7. Add conversation synchronization and model/provider management.
+8. Add Windows packaging, signing, update delivery, and release automation.
+
+Provider APIs, Electron/Node compatibility, OAuth requirements, and hosted-service limits must be checked against current vendor documentation when those integrations are implemented.
