@@ -269,9 +269,9 @@ ipcMain.handle('models:list-connected', async event => {
   assertTrustedSender(event)
   const settings = await readProviderSettings()
   const connected = await Promise.all(providerCatalog.map(async provider => {
-    const apiKey = await readProviderKey(provider.id)
-    if (!apiKey) return null
     try {
+      const apiKey = await readProviderKey(provider.id)
+      if (!apiKey) return null
       return {
         providerId: provider.id,
         providerName: provider.name,
