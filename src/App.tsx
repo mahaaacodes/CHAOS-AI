@@ -27,6 +27,24 @@ const starters = [
 
 type GeminiModel = { id: string; name: string; description: string }
 type CompareResult = { model: string; text: string; error?: string }
+type ProviderModel = { id: string; name: string; description: string }
+type ProviderRecord = { id: string; name: string; connected: boolean; selectedModel: string | null }
+type ConnectedModels = {
+  providerId: string
+  providerName: string
+  selectedModel: string | null
+  models: ProviderModel[]
+  error?: string
+}
+
+const supportedProviders = [
+  { id: 'gemini', name: 'Google Gemini', detail: 'Google AI Studio' },
+  { id: 'openai', name: 'OpenAI', detail: 'OpenAI API' },
+  { id: 'anthropic', name: 'Anthropic', detail: 'Claude API' },
+  { id: 'groq', name: 'Groq', detail: 'GroqCloud API' },
+  { id: 'xai', name: 'xAI', detail: 'Grok API' },
+  { id: 'nvidia', name: 'NVIDIA', detail: 'NVIDIA NIM API' }
+] as const
 
 function useGeminiModels() {
   const [models, setModels] = useState<GeminiModel[]>([])
@@ -44,13 +62,54 @@ function useGeminiModels() {
 }
 
 function ModelsPage() {
-  const { models, loading, error, refresh } = useGeminiModels()
+  const [groups, setGroups] = useState<ConnectedModels[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const refresh = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setGroups(await window.chaos.models.listConnected())
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load connected-provider models.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { void refresh() }, [])
+
+  const totalModels = groups.reduce((total, group) => total + group.models.length, 0)
+
   return <section className="providers-page models-page">
-    <div className="models-page-heading"><div><div className="eyebrow">AVAILABLE THROUGH YOUR ACCOUNT</div><h1>Models</h1><p>Live model list from your connected Gemini API key.</p></div><button className="model-refresh" onClick={() => void refresh()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh models'}</button></div>
+    <div className="models-page-heading">
+      <div>
+        <div className="eyebrow">AVAILABLE THROUGH YOUR API KEYS</div>
+        <h1>Models</h1>
+        <p>Only models returned by providers whose API keys you have connected are shown.</p>
+      </div>
+      <button className="model-refresh" onClick={() => void refresh()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh models'}</button>
+    </div>
     {error && <p className="provider-message" role="status">{error}</p>}
-    {loading && <p className="models-empty">Loading models from Google…</p>}
-    {!loading && !error && models.length === 0 && <p className="models-empty">No Gemini models with text generation are available for this key.</p>}
-    <div className="models-list">{models.map(model => <article className="model-card" key={model.id}><div className="model-card-icon"><Cpu size={17} /></div><div className="model-card-copy"><strong>{model.name}</strong><small>{model.id}</small>{model.description && <p>{model.description}</p>}</div><span className="model-capability">Generate content</span></article>)}</div>
+    {loading && <p className="models-empty">Loading models from your connected providers…</p>}
+    {!loading && !error && groups.length === 0 && <p className="models-empty">No providers connected yet. Add an API key in Providers to see the models available to your account.</p>}
+    {!loading && groups.length > 0 && <div className="connected-model-groups">
+      <div className="models-summary">{groups.length} connected {groups.length === 1 ? 'provider' : 'providers'} · {totalModels} available {totalModels === 1 ? 'model' : 'models'}</div>
+      {groups.map(group => <section className="connected-model-group" key={group.providerId}>
+        <div className="connected-model-heading">
+          <div><span className="eyebrow">CONNECTED PROVIDER</span><h2>{group.providerName}</h2></div>
+          <span className="provider-status is-connected"><i />Connected</span>
+        </div>
+        {group.error ? <p className="provider-message" role="status">{group.error}</p> : group.models.length === 0
+          ? <p className="models-empty">No chat models were returned for this API key.</p>
+          : <div className="models-list">{group.models.map(model => <article className="model-card" key={`${group.providerId}:${model.id}`}>
+            <div className="model-card-icon"><Cpu size={17} /></div>
+            <div className="model-card-copy"><strong>{model.name}</strong><small>{model.id}</small>{model.description && <p>{model.description}</p>}</div>
+            {group.selectedModel === model.id ? <span className="model-selected">Selected</span> : <span className="model-capability">Available</span>}
+          </article>)}</div>}
+      </section>)}
+    </div>}
   </section>
 }
 
@@ -92,26 +151,96 @@ function ComparePage() {
 }
 
 function ProvidersPage() {
-  const [connected, setConnected] = useState(false)
+  const [providers, setProviders] = useState<ProviderRecord[]>([])
+  const [providerId, setProviderId] = useState<string>('gemini')
   const [apiKey, setApiKey] = useState('')
+  const [models, setModels] = useState<ProviderModel[]>([])
+  const [selectedModel, setSelectedModel] = useState('')
   const [busy, setBusy] = useState(false)
+  const [modelsLoading, setModelsLoading] = useState(false)
   const [message, setMessage] = useState('')
+  const [messageIsError, setMessageIsError] = useState(false)
+
+  const currentProvider = providers.find(provider => provider.id === providerId)
+  const currentOption = supportedProviders.find(provider => provider.id === providerId)
+  const connectedCount = providers.filter(provider => provider.connected).length
 
   useEffect(() => {
-    void window.chaos.providers.getGeminiStatus().then(result => setConnected(result.connected)).catch(() => setMessage('Could not read provider status.'))
+    void window.chaos.providers.list()
+      .then(setProviders)
+      .catch(() => {
+        setMessage('Could not read saved provider connections.')
+        setMessageIsError(true)
+      })
   }, [])
+
+  useEffect(() => {
+    if (!currentProvider?.connected) {
+      setModels([])
+      setSelectedModel('')
+      setModelsLoading(false)
+      return
+    }
+
+    let active = true
+    setModelsLoading(true)
+    setMessage('')
+    void window.chaos.providers.listModels(providerId)
+      .then(available => {
+        if (!active) return
+        setModels(available)
+        const saved = currentProvider.selectedModel
+        setSelectedModel(saved && available.some(model => model.id === saved) ? saved : available[0]?.id ?? '')
+      })
+      .catch(reason => {
+        if (!active) return
+        setModels([])
+        setMessage(reason instanceof Error ? reason.message : 'Could not load models for this provider.')
+        setMessageIsError(true)
+      })
+      .finally(() => { if (active) setModelsLoading(false) })
+
+    return () => { active = false }
+  }, [providerId, currentProvider?.connected, currentProvider?.selectedModel])
 
   const connect = async (event: FormEvent) => {
     event.preventDefault()
+    if (!apiKey.trim()) return
     setBusy(true)
     setMessage('')
+    setMessageIsError(false)
     try {
-      await window.chaos.providers.connectGemini(apiKey)
-      setConnected(true)
+      const result = await window.chaos.providers.connect(providerId, apiKey.trim())
       setApiKey('')
-      setMessage('Gemini connected. Your key was encrypted for this Windows account.')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not connect Gemini.')
+      setModels(result.models)
+      setSelectedModel(result.selectedModel ?? result.models[0]?.id ?? '')
+      setProviders(current => current.map(provider => provider.id === providerId
+        ? { ...provider, connected: true, selectedModel: result.selectedModel }
+        : provider))
+      const name = currentOption?.name ?? 'Provider'
+      setMessage(`${name} connected. Your API key is encrypted and saved on this device.`)
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not connect this provider.')
+      setMessageIsError(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveModel = async () => {
+    if (!selectedModel || busy) return
+    setBusy(true)
+    setMessage('')
+    setMessageIsError(false)
+    try {
+      await window.chaos.providers.setModel(providerId, selectedModel)
+      setProviders(current => current.map(provider => provider.id === providerId
+        ? { ...provider, selectedModel }
+        : provider))
+      setMessage('Preferred model saved for this provider.')
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not save this model selection.')
+      setMessageIsError(true)
     } finally {
       setBusy(false)
     }
@@ -119,25 +248,96 @@ function ProvidersPage() {
 
   const disconnect = async () => {
     setBusy(true)
+    setMessage('')
+    setMessageIsError(false)
     try {
-      await window.chaos.providers.disconnectGemini()
-      setConnected(false)
-      setMessage('Gemini disconnected and its local encrypted key was removed.')
-    } catch {
-      setMessage('Could not remove the saved Gemini key.')
+      await window.chaos.providers.disconnect(providerId)
+      setProviders(current => current.map(provider => provider.id === providerId
+        ? { ...provider, connected: false, selectedModel: null }
+        : provider))
+      setModels([])
+      setSelectedModel('')
+      setApiKey('')
+      setMessage(`${currentOption?.name ?? 'Provider'} disconnected. Its saved API key was removed from this device.`)
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not disconnect this provider.')
+      setMessageIsError(true)
     } finally {
       setBusy(false)
     }
   }
 
   return <section className="providers-page">
-    <div className="providers-heading"><div className="eyebrow">YOUR ACCOUNTS, YOUR KEYS</div><h1>Providers</h1><p>Connect a provider with your own API key. Requests go directly from this app to the provider.</p></div>
-    <article className="provider-panel">
-      <div className="provider-title-row"><div className="provider-logo"><Sparkles size={20} /></div><div className="provider-title"><h2>Google Gemini</h2><span>Gemini API · Google AI Studio</span></div><span className={`provider-status ${connected ? 'is-connected' : ''}`}><i />{connected ? 'Connected' : 'Not connected'}</span></div>
-      {connected ? <div className="connected-state"><div className="connected-note"><ShieldCheck size={17} /><span>API key encrypted on this device with Windows secure storage.</span></div><button className="disconnect-button" disabled={busy} onClick={() => void disconnect()}>{busy ? 'Disconnecting…' : 'Disconnect provider'}</button></div> : <form className="provider-form" onSubmit={event => void connect(event)}><label htmlFor="gemini-key">Gemini API key</label><div className="key-input-wrap"><KeyRound size={15} /><input id="gemini-key" type="password" autoComplete="off" spellCheck={false} placeholder="Paste your API key" value={apiKey} onChange={event => setApiKey(event.target.value)} /><button type="submit" disabled={busy || !apiKey.trim()}>{busy ? 'Checking…' : 'Connect Gemini'}</button></div><p className="key-help">Create or manage a key in Google AI Studio. The key isn’t sent to CHAOS AI’s cloud.</p></form>}
-      {message && <p className="provider-message" role="status">{message}</p>}
+    <div className="providers-heading">
+      <div className="eyebrow">YOUR ACCOUNTS, YOUR KEYS</div>
+      <h1>Providers</h1>
+      <p>Connect your own provider accounts, discover the models available to each API key, and save a preferred model.</p>
+    </div>
+
+    <div className="provider-overview">
+      <span className="provider-overview-count">{connectedCount}</span>
+      <span>{connectedCount === 1 ? 'provider connected' : 'providers connected'}</span>
+      <span className="provider-overview-separator">·</span>
+      <span>Keys stay encrypted on this device</span>
+    </div>
+
+    <div className="provider-choice-grid">
+      {supportedProviders.map(option => {
+        const record = providers.find(provider => provider.id === option.id)
+        return <button
+          type="button"
+          key={option.id}
+          className={`provider-choice ${providerId === option.id ? 'is-selected' : ''}`}
+          onClick={() => { setProviderId(option.id); setApiKey(''); setMessage(''); setMessageIsError(false) }}
+        >
+          <span className="provider-choice-mark">{option.name.slice(0, 1)}</span>
+          <span className="provider-choice-copy"><strong>{option.name}</strong><small>{option.detail}</small></span>
+          <span className={`provider-choice-state ${record?.connected ? 'connected' : ''}`}>{record?.connected ? 'Connected' : 'Add key'}</span>
+        </button>
+      })}
+    </div>
+
+    <article className="provider-panel provider-config-panel">
+      <div className="provider-title-row">
+        <div className="provider-logo"><KeyRound size={19} /></div>
+        <div className="provider-title"><h2>{currentOption?.name ?? 'Provider'}</h2><span>{currentOption?.detail ?? 'API connection'}</span></div>
+        <span className={`provider-status ${currentProvider?.connected ? 'is-connected' : ''}`}><i />{currentProvider?.connected ? 'Connected' : 'Not connected'}</span>
+      </div>
+
+      <form className="provider-form" onSubmit={event => void connect(event)}>
+        <label htmlFor="provider-api-key">{currentProvider?.connected ? 'Replace API key' : 'API key'}</label>
+        <div className="key-input-wrap">
+          <KeyRound size={15} />
+          <input id="provider-api-key" type="password" autoComplete="off" spellCheck={false}
+            placeholder={currentProvider?.connected ? 'Paste a new key to replace the saved key' : 'Paste your provider API key'}
+            value={apiKey} onChange={event => setApiKey(event.target.value)} />
+          <button type="submit" disabled={busy || !apiKey.trim()}>{busy ? 'Checking…' : currentProvider?.connected ? 'Update key' : 'Connect & load models'}</button>
+        </div>
+        <p className="key-help">
+          {currentProvider?.connected
+            ? 'Your existing key remains saved unless you successfully replace it or disconnect this provider.'
+            : 'The key is validated against the provider model catalogue, then encrypted and saved locally. It is never returned to the renderer.'}
+        </p>
+      </form>
+
+      {currentProvider?.connected && <div className="provider-model-settings">
+        <div className="provider-model-heading"><div><strong>Preferred model</strong><small>Choose a model returned for this API key.</small></div></div>
+        {modelsLoading ? <p className="models-empty">Loading models for this account…</p> : models.length > 0 ? <>
+          <div className="provider-model-select-row">
+            <select aria-label="Preferred model" value={selectedModel} onChange={event => setSelectedModel(event.target.value)}>
+              {models.map(model => <option value={model.id} key={model.id}>{model.name} · {model.id}</option>)}
+            </select>
+            <button className="save-model-button" type="button" disabled={busy || !selectedModel || selectedModel === currentProvider.selectedModel} onClick={() => void saveModel()}>{busy ? 'Saving…' : 'Save model'}</button>
+          </div>
+          <p className="key-help">{models.length} model{models.length === 1 ? '' : 's'} available through this API key.</p>
+        </> : <p className="models-empty">No models are available. Check the key's model access or refresh the connection.</p>}
+        <button className="disconnect-button" type="button" disabled={busy} onClick={() => void disconnect()}>{busy ? 'Working…' : 'Disconnect provider'}</button>
+      </div>}
+
+      {message && <p className={`provider-message ${messageIsError ? 'is-error' : ''}`} role="status">{message}</p>}
     </article>
-    <div className="provider-security"><LockKeyhole size={15} /><p><strong>Local protection is active.</strong> The key is encrypted by Windows for this device. Cloud sync and recovery are not enabled yet.</p></div>
+
+    <div className="provider-security"><LockKeyhole size={15} /><p><strong>Local key protection.</strong> Every provider key is encrypted with Electron safeStorage for this Windows account. Keys are decrypted only in the Electron main process when communicating directly with the provider. Cloud sync and account recovery are not enabled yet.</p></div>
   </section>
 }
 
