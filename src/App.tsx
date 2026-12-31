@@ -184,7 +184,6 @@ function ProvidersPage() {
 
     let active = true
     setModelsLoading(true)
-    setMessage('')
     void window.chaos.providers.listModels(providerId)
       .then(available => {
         if (!active) return
