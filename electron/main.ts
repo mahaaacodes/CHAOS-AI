@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 
 const allowedExternalHosts = new Set(['accounts.google.com', 'supabase.com'])
-const geminiCredentialFile = () => join(app.getPath('userData'), 'provider-gemini.enc')
+const credentialFile = (providerId: ProviderId) => join(app.getPath('userData'), `provider-${providerId}.enc`)
+const providerSettingsFile = () => join(app.getPath('userData'), 'provider-settings.json')
 const usageFile = () => join(app.getPath('userData'), 'usage-summary.json')
 const conversationsFile = () => join(app.getPath('userData'), 'conversations.enc')
 
@@ -13,8 +14,24 @@ type UsageBucket = { requests: number; inputTokens: number; outputTokens: number
 type UsageSummary = UsageBucket & { providers: Record<string, UsageBucket & { models: Record<string, UsageBucket> }> }
 type UsageMetadata = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
 type GeminiModel = { id: string; name: string; description: string }
+type ProviderId = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'xai' | 'nvidia'
+type ProviderModel = { id: string; name: string; description: string }
+type ProviderSettings = { selectedModels: Partial<Record<ProviderId, string>> }
 
-async function fetchGeminiModels(apiKey: string): Promise<GeminiModel[]> {
+const providerCatalog: Array<{ id: ProviderId; name: string }> = [
+  { id: 'gemini', name: 'Google Gemini' },
+  { id: 'openai', name: 'OpenAI' },
+  { id: 'anthropic', name: 'Anthropic (Claude)' },
+  { id: 'groq', name: 'Groq' },
+  { id: 'xai', name: 'xAI (Grok)' },
+  { id: 'nvidia', name: 'NVIDIA NIM' }
+]
+
+function isProviderId(value: unknown): value is ProviderId {
+  return typeof value === 'string' && providerCatalog.some(provider => provider.id === value)
+}
+
+async function fetchGeminiModels(apiKey: string): Promise<ProviderModel[]> {
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
     headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(15_000)
   })
@@ -24,6 +41,71 @@ async function fetchGeminiModels(apiKey: string): Promise<GeminiModel[]> {
     .filter(model => model.name && model.supportedGenerationMethods?.includes('generateContent'))
     .map(model => ({ id: model.name!.replace(/^models\//, ''), name: model.displayName || model.name!.replace(/^models\//, ''), description: model.description || '' }))
     .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function fetchProviderModels(providerId: ProviderId, apiKey: string): Promise<ProviderModel[]> {
+  if (providerId === 'gemini') return fetchGeminiModels(apiKey)
+
+  const endpoints: Record<Exclude<ProviderId, 'gemini'>, string> = {
+    openai: 'https://api.openai.com/v1/models',
+    anthropic: 'https://api.anthropic.com/v1/models?limit=1000',
+    groq: 'https://api.groq.com/openai/v1/models',
+    xai: 'https://api.x.ai/v1/models',
+    nvidia: 'https://integrate.api.nvidia.com/v1/models'
+  }
+  const headers: Record<string, string> = providerId === 'anthropic'
+    ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+    : { Authorization: `Bearer ${apiKey}` }
+
+  const response = await fetch(endpoints[providerId], { headers, signal: AbortSignal.timeout(15_000) })
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw new Error('The provider rejected this API key. Check the key and its permissions.')
+    if (response.status === 429) throw new Error('The provider rate-limited the model lookup. Try again shortly.')
+    throw new Error(`Could not load models from ${providerCatalog.find(provider => provider.id === providerId)?.name ?? providerId} (HTTP ${response.status}).`)
+  }
+
+  const payload = await response.json() as {
+    data?: Array<{ id?: string; name?: string; display_name?: string; description?: string; owned_by?: string }>
+  }
+  const models = (payload.data ?? [])
+    .filter(model => typeof model.id === 'string' && model.id.length > 0)
+    .filter(model => !/(embedding|whisper|text-to-speech|tts-|dall-e|moderation|transcri|rerank)/i.test(model.id!))
+    .map(model => ({
+      id: model.id!,
+      name: model.display_name || model.name || model.id!,
+      description: model.description || (model.owned_by ? `Provided by ${model.owned_by}` : '')
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  return models
+}
+
+async function readProviderSettings(): Promise<ProviderSettings> {
+  try {
+    return JSON.parse(await readFile(providerSettingsFile(), 'utf8')) as ProviderSettings
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { selectedModels: {} }
+    throw error
+  }
+}
+
+async function writeProviderSettings(settings: ProviderSettings): Promise<void> {
+  await writeFile(providerSettingsFile(), JSON.stringify(settings, null, 2), { mode: 0o600 })
+}
+
+async function readProviderKey(providerId: ProviderId): Promise<string | null> {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure credential storage is unavailable.')
+    return safeStorage.decryptString(await readFile(credentialFile(providerId)))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+async function writeProviderKey(providerId: ProviderId, apiKey: string): Promise<void> {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure credential storage is unavailable.')
+  await writeFile(credentialFile(providerId), safeStorage.encryptString(apiKey), { mode: 0o600 })
 }
 
 const emptyUsageBucket = (): UsageBucket => ({ requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastRequestAt: null })
@@ -109,15 +191,105 @@ function assertTrustedSender(event: Electron.IpcMainInvokeEvent): void {
 }
 
 async function readGeminiKey(): Promise<string | null> {
-  try {
-    const data = await readFile(geminiCredentialFile())
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device')
-    return safeStorage.decryptString(data)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
+  return readProviderKey('gemini')
 }
+
+ipcMain.handle('providers:list', async event => {
+  assertTrustedSender(event)
+  const settings = await readProviderSettings()
+  return Promise.all(providerCatalog.map(async provider => ({
+    ...provider,
+    connected: (await readProviderKey(provider.id)) !== null,
+    selectedModel: settings.selectedModels[provider.id] ?? null
+  })))
+})
+
+ipcMain.handle('providers:connect', async (event, value: unknown) => {
+  assertTrustedSender(event)
+  if (!value || typeof value !== 'object') throw new Error('Invalid provider connection request.')
+  const input = value as { providerId?: unknown; apiKey?: unknown }
+  if (!isProviderId(input.providerId)) throw new Error('Choose a supported provider.')
+  if (typeof input.apiKey !== 'string' || input.apiKey.trim().length < 10 || input.apiKey.length > 4096) {
+    throw new Error('Enter a valid API key.')
+  }
+
+  const providerId = input.providerId
+  const apiKey = input.apiKey.trim()
+  const models = await fetchProviderModels(providerId, apiKey)
+  await writeProviderKey(providerId, apiKey)
+
+  const settings = await readProviderSettings()
+  const currentSelection = settings.selectedModels[providerId]
+  const selectedModel = currentSelection && models.some(model => model.id === currentSelection)
+    ? currentSelection
+    : models[0]?.id ?? null
+  if (selectedModel) settings.selectedModels[providerId] = selectedModel
+  await writeProviderSettings(settings)
+
+  return { connected: true, models, selectedModel }
+})
+
+ipcMain.handle('providers:list-models', async (event, providerId: unknown) => {
+  assertTrustedSender(event)
+  if (!isProviderId(providerId)) throw new Error('Choose a supported provider.')
+  const apiKey = await readProviderKey(providerId)
+  if (!apiKey) throw new Error('Connect this provider with an API key first.')
+  return fetchProviderModels(providerId, apiKey)
+})
+
+ipcMain.handle('providers:set-model', async (event, value: unknown) => {
+  assertTrustedSender(event)
+  if (!value || typeof value !== 'object') throw new Error('Invalid model selection.')
+  const input = value as { providerId?: unknown; modelId?: unknown }
+  if (!isProviderId(input.providerId) || typeof input.modelId !== 'string' || input.modelId.length > 200) {
+    throw new Error('Choose a valid provider and model.')
+  }
+  const apiKey = await readProviderKey(input.providerId)
+  if (!apiKey) throw new Error('Connect this provider before choosing a model.')
+  const models = await fetchProviderModels(input.providerId, apiKey)
+  if (!models.some(model => model.id === input.modelId)) throw new Error('That model is not available for this API key. Refresh the model list.')
+
+  const settings = await readProviderSettings()
+  settings.selectedModels[input.providerId] = input.modelId
+  await writeProviderSettings(settings)
+  return { saved: true, selectedModel: input.modelId }
+})
+
+ipcMain.handle('providers:disconnect', async (event, providerId: unknown) => {
+  assertTrustedSender(event)
+  if (!isProviderId(providerId)) throw new Error('Choose a supported provider.')
+  await rm(credentialFile(providerId), { force: true })
+  const settings = await readProviderSettings()
+  delete settings.selectedModels[providerId]
+  await writeProviderSettings(settings)
+  return { connected: false }
+})
+
+ipcMain.handle('models:list-connected', async event => {
+  assertTrustedSender(event)
+  const settings = await readProviderSettings()
+  const connected = await Promise.all(providerCatalog.map(async provider => {
+    const apiKey = await readProviderKey(provider.id)
+    if (!apiKey) return null
+    try {
+      return {
+        providerId: provider.id,
+        providerName: provider.name,
+        selectedModel: settings.selectedModels[provider.id] ?? null,
+        models: await fetchProviderModels(provider.id, apiKey)
+      }
+    } catch (error) {
+      return {
+        providerId: provider.id,
+        providerName: provider.name,
+        selectedModel: settings.selectedModels[provider.id] ?? null,
+        models: [] as ProviderModel[],
+        error: error instanceof Error ? error.message : 'Could not load this provider\'s models.'
+      }
+    }
+  }))
+  return connected.filter((provider): provider is NonNullable<typeof provider> => provider !== null)
+})
 
 ipcMain.handle('providers:connect-gemini', async (event, candidate: unknown) => {
   assertTrustedSender(event)
