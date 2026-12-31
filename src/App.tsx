@@ -73,6 +73,26 @@ function ProvidersPage() {
 function App() {
   const [activePage, setActivePage] = useState('New chat')
   const [prompt, setPrompt] = useState('')
+  const [messages, setMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([])
+  const [generating, setGenerating] = useState(false)
+
+  const sendMessage = async () => {
+    const question = prompt.trim()
+    if (!question || generating) return
+    setPrompt('')
+    setMessages(current => [...current, { role: 'user', text: question }, { role: 'assistant', text: '' }])
+    setGenerating(true)
+    try {
+      const result = await window.chaos.chat.generateGemini(question, chunk => {
+        setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: message.text + chunk } : message))
+      })
+      if (!result.text) setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: 'Gemini returned an empty response.' } : message))
+    } catch (error) {
+      setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, text: error instanceof Error ? error.message : 'Gemini request failed.' } : message))
+    } finally {
+      setGenerating(false)
+    }
+  }
 
   const choosePage = (label: string) => {
     setActivePage(label)
@@ -150,10 +170,12 @@ function App() {
                 ))}
               </div>
 
+              {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((message, index) => <div key={index} className={`chat-message ${message.role}`}><span className="message-role">{message.role === 'user' ? 'YOU' : 'GEMINI'}</span><p>{message.text || (generating && index === messages.length - 1 ? 'Thinking…' : '')}</p></div>)}</div>}
+
               <div className="composer-wrap">
                 <div className="composer">
-                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Ask anything, or connect a provider to begin..." rows={2} aria-label="Message" />
-                  <div className="composer-footer"><div className="model-picker" aria-disabled="true"><span className="model-dot" /><span>Choose a model</span><ChevronDown size={14} /></div><div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled><ArrowDown size={16} /></button></div></div>
+                  <textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendMessage() } }} placeholder="Ask Gemini anything..." rows={2} aria-label="Message" />
+                  <div className="composer-footer"><div className="model-picker"><span className="model-dot gemini-dot" /><span>Gemini 3.8 Flash</span></div><div className="composer-right"><span className="enter-hint">Enter to send</span><button className="send-button" aria-label="Send message" disabled={!prompt.trim() || generating} onClick={() => void sendMessage()}><ArrowDown size={16} /></button></div></div>
                 </div>
                 <p className="composer-caption"><LockKeyhole size={12} /> Your prompts go directly to the provider you choose.</p>
               </div>

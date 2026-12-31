@@ -7,5 +7,12 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
     connectGemini: (apiKey: string) => ipcRenderer.invoke('providers:connect-gemini', apiKey),
     getGeminiStatus: () => ipcRenderer.invoke('providers:gemini-status'),
     disconnectGemini: () => ipcRenderer.invoke('providers:disconnect-gemini')
+  }),
+  chat: Object.freeze({
+    generateGemini: (prompt: string, onChunk: (chunk: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, chunk: string) => onChunk(chunk)
+      ipcRenderer.on('chat:gemini-chunk', listener)
+      return ipcRenderer.invoke('chat:generate-gemini', prompt).finally(() => ipcRenderer.removeListener('chat:gemini-chunk', listener)) as Promise<{ text: string }>
+    }
   })
 }))

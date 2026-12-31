@@ -9,5 +9,8 @@ interface Window {
       getGeminiStatus: () => Promise<{ connected: boolean }>
       disconnectGemini: () => Promise<{ connected: false }>
     }
+    chat: {
+      generateGemini: (prompt: string, onChunk: (chunk: string) => void) => Promise<{ text: string }>
+    }
   }
 }

@@ -56,6 +56,56 @@ ipcMain.handle('providers:disconnect-gemini', async event => {
   return { connected: false }
 })
 
+ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
+  assertTrustedSender(event.senderFrame.url)
+  if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 20_000) {
+    throw new Error('Enter a message up to 20,000 characters.')
+  }
+  const apiKey = await readGeminiKey()
+  if (!apiKey) throw new Error('Connect Gemini on the Providers page first.')
+
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }] }),
+    signal: AbortSignal.timeout(120_000)
+  })
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw new Error('Gemini rejected the saved key. Reconnect it on the Providers page.')
+    if (response.status === 429) throw new Error('Gemini rate limited this request. Try again shortly.')
+    throw new Error(`Gemini request failed (HTTP ${response.status}).`)
+  }
+  if (!response.body) throw new Error('Gemini returned no response stream.')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let answer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value, { stream: !done })
+    const events = buffer.split('\n\n')
+    buffer = events.pop() ?? ''
+    for (const eventText of events) {
+      for (const line of eventText.split('\n')) {
+        if (!line.startsWith('data:')) continue
+        try {
+          const payload = JSON.parse(line.slice(5).trim()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+          const chunk = payload.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('') ?? ''
+          if (chunk) {
+            answer += chunk
+            event.sender.send('chat:gemini-chunk', chunk)
+          }
+        } catch {
+          // Ignore incomplete or non-content SSE frames.
+        }
+      }
+    }
+    if (done) break
+  }
+  return { text: answer }
+})
+
 function createWindow(): void {
   const window = new BrowserWindow({
     width: 1440,
