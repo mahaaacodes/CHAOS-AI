@@ -4,6 +4,11 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
   appName: 'CHAOS AI',
   platform: process.platform,
   providers: Object.freeze({
+    list: () => ipcRenderer.invoke('providers:list'),
+    connect: (providerId: string, apiKey: string) => ipcRenderer.invoke('providers:connect', { providerId, apiKey }),
+    listModels: (providerId: string) => ipcRenderer.invoke('providers:list-models', providerId),
+    setModel: (providerId: string, modelId: string) => ipcRenderer.invoke('providers:set-model', { providerId, modelId }),
+    disconnect: (providerId: string) => ipcRenderer.invoke('providers:disconnect', providerId),
     connectGemini: (apiKey: string) => ipcRenderer.invoke('providers:connect-gemini', apiKey),
     getGeminiStatus: () => ipcRenderer.invoke('providers:gemini-status'),
     disconnectGemini: () => ipcRenderer.invoke('providers:disconnect-gemini')
@@ -19,7 +24,8 @@ contextBridge.exposeInMainWorld('chaos', Object.freeze({
     getSummary: () => ipcRenderer.invoke('usage:get-summary')
   }),
   models: Object.freeze({
-    listGemini: () => ipcRenderer.invoke('models:list-gemini')
+    listGemini: () => ipcRenderer.invoke('models:list-gemini'),
+    listConnected: () => ipcRenderer.invoke('models:list-connected')
   }),
   compare: Object.freeze({
     gemini: (prompt: string, models: string[]) => ipcRenderer.invoke('chat:compare-gemini', { prompt, models })
