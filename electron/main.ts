@@ -69,7 +69,7 @@ ipcMain.handle('chat:generate-gemini', async (event, prompt: unknown) => {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }],
-      generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'minimal' } }
+      generationConfig: { maxOutputTokens: 1024, thinkingConfig: { thinkingLevel: 'MINIMAL' } }
     }),
     signal: AbortSignal.timeout(streaming ? 30_000 : 30_000)
   })
